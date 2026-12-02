@@ -27,22 +27,24 @@ agy 預設把登入存在 keyring。沙箱內沒有 D-Bus，agy 改用專用 HOM
 
 ```bash
 install -d -m 700 "$HOME/.gemini/asura-agent"
-bwrap --dev-bind / / --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="$HOME/.gemini/asura-agent" agy -p "Reply OK"
+AGY_DIR="$(dirname "$(readlink -f "$(command -v agy)")")"
+bwrap --dev-bind / / --ro-bind "$AGY_DIR" "$AGY_DIR" --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="$HOME/.gemini/asura-agent" agy -p "Reply OK"
 ```
 
-依提示在瀏覽器授權後貼回授權碼。登入時必須遮住 `/run/user`：只拿掉 `DBUS_SESSION_BUS_ADDRESS` 時，agy 仍會經 `/run/user/<uid>/bus` 找到 keyring，改寫原本的登入。
+依提示在瀏覽器授權後貼回授權碼。登入時必須遮住 `/run/user`：只拿掉 `DBUS_SESSION_BUS_ADDRESS` 時，agy 仍會經 `/run/user/<uid>/bus` 找到 keyring，改寫原本的登入。`--ro-bind "$AGY_DIR"` 讓 agy 的安裝目錄唯讀：agy 啟動時會在背景自我更新，安裝目錄可寫時會換掉執行檔，Antigravity 隨即判為 `version_unverified`（2026-12-02 實測）。要升級 agy 時另外執行 `agy update`，再執行 `asura runtime verify antigravity`。
 
 Asura 只將專用目錄以可寫方式掛進沙箱並把 HOME 指向它，原本的 `~/.gemini/antigravity-cli` 仍被遮蔽。任務內執行的程式能讀寫專用目錄及其中的登入檔，因此只應用於信任的任務。
 
-專用目錄不存在、是 symlink 或權限不是只有擁有者可存取（0700）時，`runtime inventory`、`doctor` 與 admission 判為 `configuration_invalid`，`auto` 不會選到它；判定時只檢查目錄本身，不讀其中的登入檔。
+專用目錄不存在、不是目錄、路徑中任一段是 symlink，或群組與其他人有任何權限時，`runtime inventory`、`doctor` 與 admission 判為 `configuration_invalid`，`auto` 不會選到它，`doctor` 與拒絕訊息會提示建立目錄與登入方式；判定時只檢查目錄本身，不讀其中的登入檔。
 
 專用目錄會持續累積 agy 的狀態：對話紀錄（`conversations`）、`brain`、`implicit` 與 log，所有任務共用同一份，不像 OMP、Pi 以 `--no-session` 執行。agy 1.5.21 沒有文件記載的設定可以關閉這些留存（2026-12-02 查閱 [CLI 設定](https://antigravity.google/docs/cli/reference)）。需要清理時用 agy 自己的命令，同樣遮住 `/run/user`：
 
 ```bash
-bwrap --dev-bind / / --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="$HOME/.gemini/asura-agent" agy conversations clean --older-than 30d --yes
+AGY_DIR="$(dirname "$(readlink -f "$(command -v agy)")")"
+bwrap --dev-bind / / --ro-bind "$AGY_DIR" "$AGY_DIR" --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="$HOME/.gemini/asura-agent" agy conversations clean --older-than 30d --yes
 ```
 
-agy 在沙箱內會檢查更新，但安裝目錄唯讀，更新一律跳過；沙箱執行的是固定雜湊的副本，更新不會改變執行的版本。
+agy 在沙箱內會檢查更新，但安裝目錄唯讀，更新一律跳過；沙箱執行的是固定雜湊的副本，更新不會改變執行的版本。在沙箱外直接執行 agy（未加上面的 `--ro-bind`）仍可能更新主機上的執行檔。
 
 ## Pi
 

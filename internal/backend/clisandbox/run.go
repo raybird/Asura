@@ -42,14 +42,22 @@ type Config struct {
 func CheckProfileDir(dir string) error {
 	profile, err := filepath.EvalSymlinks(dir)
 	if err != nil || profile != dir {
-		return errors.New("CLI profile directory missing or redirected")
+		return errProfileMissing
 	}
 	info, err := os.Stat(profile)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("CLI profile directory must be private (mode 0700)")
+	if err != nil || !info.IsDir() {
+		return errProfileMissing
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return errProfileShared
 	}
 	return nil
 }
+
+var (
+	errProfileMissing = errors.New("CLI profile directory missing or redirected")
+	errProfileShared  = errors.New("CLI profile directory must be private (mode 0700)")
+)
 
 func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backend.ExecutionResult, error) {
 	result := &backend.ExecutionResult{BackendID: cfg.ID, BackendVersion: cfg.Version, StartedAt: time.Now()}
@@ -109,6 +117,9 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 			hint := cfg.ProfileHint
 			if hint == "" {
 				hint = "log in with " + cfg.ProfileEnv + " set to " + cfg.ProfileDir
+			}
+			if errors.Is(e, errProfileShared) {
+				hint = "run: chmod 700 " + cfg.ProfileDir
 			}
 			return fail(backend.FailureAuth, fmt.Errorf("%w; %s", e, hint))
 		}

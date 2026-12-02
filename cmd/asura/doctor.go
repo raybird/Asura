@@ -257,8 +257,8 @@ func doctorRuntimes(ctx context.Context, add func(string, checkLevel, string, st
 			add("Runtimes", levelOK, e.RuntimeID, "available version=%s executable=%s capabilities=%s", e.Descriptor.Version, executable, strings.Join(caps, ","))
 		} else {
 			hint := ""
-			if e.ReasonCode == backend.VersionUnverified {
-				hint = "; " + backend.VerifyHint(e.RuntimeID)
+			if h := backend.AvailabilityHint(e.RuntimeID, e.ReasonCode); h != "" {
+				hint = "; " + h
 			}
 			add("Runtimes", levelWarn, e.RuntimeID, "%s reason=%s executable=%s%s", e.AvailabilityState, e.ReasonCode, executable, hint)
 		}

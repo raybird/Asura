@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,6 +126,12 @@ func TestProfileHomeMount(t *testing.T) {
 	if err := os.MkdirAll(cache, 0700); err != nil {
 		t.Fatal(err)
 	}
+	if strings.HasPrefix(cache, "/tmp/") || strings.HasPrefix(cache, "/var/tmp/") {
+		t.Skipf("cache %s is masked by the /tmp tmpfs; HOME masking cannot be observed", cache)
+	}
+	if entries, err := os.ReadDir("/run/user"); err != nil || len(entries) == 0 {
+		t.Skip("host has no /run/user entries; /run/user masking cannot be observed")
+	}
 	home, err := os.MkdirTemp(cache, "asura-clisandbox-")
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +176,54 @@ printf updated > "$HOME/.gemini/antigravity-cli/token"`}
 		if err != nil || string(got) != want {
 			t.Fatalf("%s: contents=%q error=%v", path, got, err)
 		}
+	}
+}
+
+// 2026-12-02：專用目錄的判定（Run 與 adapter Probe 共用）；權限過寬時提示 chmod，而不是重新登入。
+func TestCheckProfileDir(t *testing.T) {
+	root := t.TempDir()
+	mk := func(name string, mode os.FileMode) string {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	private := mk("private", 0700)
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(private, link); err != nil {
+		t.Fatal(err)
+	}
+	mk(filepath.Join("private", "nested"), 0700)
+	for name, c := range map[string]struct {
+		dir  string
+		want error
+	}{
+		"missing":        {filepath.Join(root, "missing"), errProfileMissing},
+		"file":           {file, errProfileMissing},
+		"symlink":        {link, errProfileMissing},
+		"symlink parent": {filepath.Join(link, "nested"), errProfileMissing},
+		"shared":         {mk("shared", 0755), errProfileShared},
+		"private":        {private, nil},
+		"read-only":      {mk("readonly", 0500), nil},
+	} {
+		if got := CheckProfileDir(c.dir); got != c.want {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
+	}
+	shared := filepath.Join(root, "shared")
+	cfg := Config{ID: "probe", Home: t.TempDir(), ProfileDir: shared, ProfileEnv: "HOME", ProfileHint: "log in again", Program: []string{"/bin/true"},
+		Args: func(string) []string { return nil }, Parse: func(string, string) (*backend.ExecutionResult, error) { return &backend.ExecutionResult{}, nil }}
+	r, err := Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: t.TempDir()}, cfg)
+	if r.FailureClass == backend.FailureUnavailable {
+		t.Skipf("bwrap unavailable: %v", err)
+	}
+	if err == nil || r.FailureClass != backend.FailureAuth || !strings.Contains(err.Error(), "chmod 700 "+shared) || strings.Contains(err.Error(), "log in again") {
+		t.Fatalf("shared profile: %+v, %v", r, err)
 	}
 }
 
