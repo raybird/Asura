@@ -20,9 +20,11 @@ import (
 type PinnedFile struct{ Path, SHA256 string }
 
 type Config struct {
-	PinnedFiles                       []PinnedFile
-	PinnedTrees                       []PinnedFile
-	ID, Version, Home, ProfileDir     string
+	PinnedFiles                   []PinnedFile
+	PinnedTrees                   []PinnedFile
+	ID, Version, Home, ProfileDir string
+	// ProfileEnv 是 CLI 用來找專用登入目錄的環境變數；HOME 表示整個 HOME 改指向 ProfileDir（2026-12-02 Antigravity）。
+	ProfileEnv                        string
 	Program                           []string
 	ReadOnlyPaths                     []string
 	Settings                          []byte
@@ -53,7 +55,7 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 	if err != nil {
 		return fail(backend.FailureUnavailable, err)
 	}
-	if cfg.Parse == nil || cfg.Args == nil || len(cfg.Program) == 0 {
+	if cfg.Parse == nil || cfg.Args == nil || len(cfg.Program) == 0 || cfg.ProfileDir != "" && cfg.ProfileEnv == "" {
 		return fail(backend.FailureUnavailable, errors.New("incomplete adapter configuration"))
 	}
 	workspace, err := filepath.Abs(req.Workspace)
@@ -89,7 +91,12 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 		}
 		profile, e := filepath.EvalSymlinks(cfg.ProfileDir)
 		if e != nil || profile != cfg.ProfileDir {
-			return fail(backend.FailureAuth, errors.New("CLI profile directory missing or redirected; log in with PI_CODING_AGENT_DIR set to "+cfg.ProfileDir))
+			hint := "log in with " + cfg.ProfileEnv + " set to " + cfg.ProfileDir
+			if cfg.ProfileEnv == "HOME" {
+				// 2026-12-02：主機上有 D-Bus 時 agy 會改寫 keyring 的原登入，登入步驟必須遮住 /run/user。
+				hint = "log in without D-Bus as shown in docs/guides/runtimes.md, with HOME set to " + cfg.ProfileDir
+			}
+			return fail(backend.FailureAuth, errors.New("CLI profile directory missing or redirected; "+hint))
 		}
 		info, e := os.Stat(profile)
 		if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
@@ -149,9 +156,13 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 	if cfg.ProfileDir != "" {
 		args = append(args, "--bind", cfg.ProfileDir, cfg.ProfileDir)
 	}
-	args = append(args, "--bind", root, root, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--clearenv", "--setenv", "HOME", cfg.Home, "--setenv", "PATH", "/usr/bin:/bin")
-	if cfg.ProfileDir != "" {
-		args = append(args, "--setenv", "PI_CODING_AGENT_DIR", cfg.ProfileDir)
+	home := cfg.Home
+	if cfg.ProfileDir != "" && cfg.ProfileEnv == "HOME" {
+		home = cfg.ProfileDir
+	}
+	args = append(args, "--bind", root, root, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--clearenv", "--setenv", "HOME", home, "--setenv", "PATH", "/usr/bin:/bin")
+	if cfg.ProfileDir != "" && cfg.ProfileEnv != "HOME" {
+		args = append(args, "--setenv", cfg.ProfileEnv, cfg.ProfileDir)
 	}
 	args = append(args, "--")
 

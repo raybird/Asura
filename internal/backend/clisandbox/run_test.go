@@ -87,7 +87,7 @@ func TestProfileMount(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := Config{ID: "probe", Home: home, ProfileDir: profile, Program: []string{"/bin/sh"},
+	cfg := Config{ID: "probe", Home: home, ProfileDir: profile, ProfileEnv: "PI_CODING_AGENT_DIR", Program: []string{"/bin/sh"},
 		Args: func(string) []string {
 			return []string{"-ec", `test -n "$PI_CODING_AGENT_DIR"
 test "$(cat "$PI_CODING_AGENT_DIR/agent.db")" = fixture
@@ -111,6 +111,49 @@ printf updated > "$PI_CODING_AGENT_DIR/agent.db"`}
 		got, err := os.ReadFile(filepath.Join(dir, "agent.db"))
 		if err != nil || string(got) != want {
 			t.Fatalf("%s: contents=%q error=%v", dir, got, err)
+		}
+	}
+}
+
+// 2026-12-02：Antigravity 以 HOME 指向專用 profile，原本的 ~/.gemini/antigravity-cli 保持隔離；未指定 ProfileEnv 時不執行。
+func TestProfileHomeMount(t *testing.T) {
+	home, workspace := t.TempDir(), t.TempDir()
+	profile := filepath.Join(home, ".gemini", "asura-agent")
+	original := filepath.Join(home, ".gemini", "antigravity-cli")
+	for _, dir := range []string{filepath.Join(profile, ".gemini", "antigravity-cli"), original} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "token"), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := Config{ID: "probe", Home: home, ProfileDir: profile, Program: []string{"/bin/sh"},
+		Args: func(string) []string {
+			return []string{"-ec", `test "$HOME" = "` + profile + `"
+test -z "$PI_CODING_AGENT_DIR"
+test ! -e "` + filepath.Join(original, "token") + `"
+test "$(cat "$HOME/.gemini/antigravity-cli/token")" = fixture
+printf updated > "$HOME/.gemini/antigravity-cli/token"`}
+		},
+		Parse: func(string, string) (*backend.ExecutionResult, error) { return &backend.ExecutionResult{}, nil },
+	}
+	r, err := Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: workspace}, cfg)
+	if err == nil || r.FailureClass != backend.FailureUnavailable {
+		t.Fatalf("profile without ProfileEnv accepted: %+v, %v", r, err)
+	}
+	cfg.ProfileEnv = "HOME"
+	r, err = Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: workspace}, cfg)
+	if r.FailureClass == backend.FailureUnavailable {
+		t.Skipf("namespace unavailable: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{filepath.Join(profile, ".gemini", "antigravity-cli", "token"): "updated", filepath.Join(original, "token"): "fixture"} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: contents=%q error=%v", path, got, err)
 		}
 	}
 }

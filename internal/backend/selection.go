@@ -46,7 +46,7 @@ func ParseRuntimePriority(value string) ([]string, error) {
 	for _, part := range strings.Split(value, ",") {
 		id := strings.TrimSpace(part)
 		switch id {
-		case "opencode", "codex", "omp", "pi":
+		case "opencode", "codex", "omp", "antigravity", "pi":
 		default:
 			return nil, fmt.Errorf("invalid runtime priority ID %q", id)
 		}

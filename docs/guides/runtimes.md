@@ -4,7 +4,7 @@ Asura 如何決定一個任務由哪個 runtime 執行、執行前檢查什麼�
 
 ## Runtime adapter
 
-抽象化 Runner 契約，支援 OpenCode、Codex、OMP、Pi 四種 runtime。2026-10-27 起只接受內建已驗證的身分，或以 `asura runtime verify` 驗證過的安裝，見 [版本驗證](#版本驗證)。
+抽象化 Runner 契約，支援 OpenCode、Codex、OMP、Antigravity、Pi 五種 runtime。2026-10-27 起只接受內建已驗證的身分，或以 `asura runtime verify` 驗證過的安裝，見 [版本驗證](#版本驗證)。
 
 2026-09-30：OMP 固定支援 CLI 18.4.4、Bun 1.4.2 與 `openai-codex/gpt-6-luna`。OMP 還會驗證並複製固定的完整 node_modules 樹（約 1.2 GB 暫存空間）；增加其他 global 套件也會使摘要不符，需使用相符的獨立安裝。OMP 需要 Linux `bwrap` 的 PID／IPC namespace；版本或隔離條件不符會在模型呼叫前拒絕。2026-10-27 起這個版本是內建身分，其他版本可以驗證後使用，見 [版本驗證](#版本驗證)。
 
@@ -17,7 +17,22 @@ PI_CODING_AGENT_DIR="$HOME/.omp/asura-agent" omp login
 
 Asura 只將這個專用目錄以可寫方式掛進沙箱，原有的 `~/.omp/agent` 仍被遮蔽。任務內執行的程式能讀寫專用目錄及其中的完整登入憑證，因此只應用於信任的任務。Asura 不再讀取 OAuth token、判斷其到期時間或以 token 值遮蔽輸出。
 
-2026-09-30：這兩個 backend 目前僅支援 Single Striker，不宣告唯讀 sandbox 能力，Three-Face 在 Stage 0 拒絕且不呼叫模型。Context window 未知時沿用既有政策；可用 `ASURA_CONTEXT_LIMIT` 指定限制。`status` 顯示任務保存的 backend 與 trace 中的版本。
+2026-09-30：OMP 與 Antigravity 目前僅支援 Single Striker，不宣告唯讀 sandbox 能力，Three-Face 在 Stage 0 拒絕且不呼叫模型。Context window 未知時沿用既有政策；可用 `ASURA_CONTEXT_LIMIT` 指定限制。`status` 顯示任務保存的 backend 與 trace 中的版本。
+
+## Antigravity
+
+2026-12-02：Antigravity 內建身分為 CLI（`agy`）1.5.21，固定使用 `gemini-4-hydrogen-high`，任務指定其他模型時在模型呼叫前拒絕。需要 Linux `bwrap`，只能擔任 Striker。Asura 以 headless 模式 `agy --print` 執行未經修改的 CLI，依 [Antigravity 使用條款](https://antigravity.google/terms)第 6 條與 [FAQ](https://antigravity.google/docs/faq)（2026-12-02 查閱）屬允許範圍；條款仍禁止把 OAuth token 拿到官方 runtime 以外使用，以及多人共用帳號。
+
+agy 預設把登入存在 keyring。沙箱內沒有 D-Bus，agy 改用專用 HOME 底下的檔案登入，由 agy 自行讀取與更新；Asura 不讀取 keyring，也不讀寫 token。先用執行 Asura 的 OS 帳號登入專用目錄：
+
+```bash
+install -d -m 700 "$HOME/.gemini/asura-agent"
+bwrap --dev-bind / / --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="$HOME/.gemini/asura-agent" agy -p "Reply OK"
+```
+
+依提示在瀏覽器授權後貼回授權碼。登入時必須遮住 `/run/user`：只拿掉 `DBUS_SESSION_BUS_ADDRESS` 時，agy 仍會經 `/run/user/<uid>/bus` 找到 keyring，改寫原本的登入。
+
+Asura 只將專用目錄以可寫方式掛進沙箱並把 HOME 指向它，原本的 `~/.gemini/antigravity-cli` 仍被遮蔽。任務內執行的程式能讀寫專用目錄及其中的登入檔，因此只應用於信任的任務。
 
 ## Pi
 
@@ -45,10 +60,11 @@ Pi 自行讀寫專用目錄並管理登入，沙箱內任務也可以存取該�
   | `opencode` | 1.18.23（只比對版本） |
   | `codex` | 0.155.0（只比對版本） |
   | `omp` | CLI 18.4.4 與 Bun 1.4.2 的固定雜湊 |
+  | `antigravity` | CLI 1.5.21 的固定雜湊 |
 
 - **本機驗證紀錄**：執行 `asura runtime verify <runtime>`，對已安裝的版本實際跑一組 probe，全部通過才記下身分。
 
-雜湊涵蓋的範圍：OpenCode 為解析 symlink 後的執行檔；Codex 為 npm 套件與平台套件（原生檔與附帶的 bwrap）；OMP 為 CLI 與 Bun，另記 node_modules 樹雜湊，執行時以它固定複製的樹。換掉執行檔或安裝樹，身分就不符，需要重新驗證。例外是 OMP 的 node_modules 樹：只在執行時比對，樹被換掉但 CLI 與 Bun 不變時，inventory、doctor 與 admission 仍判 available，Run 在啟動模型前以 `dependency snapshot differs from fixed contract` 失敗，與變更前內建版本的做法相同。
+雜湊涵蓋的範圍：OpenCode 為解析 symlink 後的執行檔；Codex 為 npm 套件與平台套件（原生檔與附帶的 bwrap）；OMP 為 CLI 與 Bun，另記 node_modules 樹雜湊，執行時以它固定複製的樹；Antigravity 為 CLI。換掉執行檔或安裝樹，身分就不符，需要重新驗證。例外是 OMP 的 node_modules 樹：只在執行時比對，樹被換掉但 CLI 與 Bun 不變時，inventory、doctor 與 admission 仍判 available，Run 在啟動模型前以 `dependency snapshot differs from fixed contract` 失敗，與變更前內建版本的做法相同。Antigravity 判定時只比雜湊，版本取自相符的紀錄，不在 bwrap 外執行未驗證的 agy；只有 `asura runtime verify` 會執行一次 `agy --version`（2026-10-27）。
 
 所有判定路徑使用同一規則：daemon（含 IPC、Web、cron）、`runtime inventory`、`doctor` 與本機 `run`。`doctor` 與拒絕訊息會提示 `asura runtime verify <runtime>`；`version_failed` 只代表版本取不到或格式錯，與「可以自己驗證」的 `version_unverified` 分開。
 
@@ -60,11 +76,11 @@ Pi 自行讀寫專用目錄並管理登入，沙箱內任務也可以存取該�
 | `workspace-boundary` | 寫入角色寫得進 workspace，寫不到 workspace 外 | 全部 |
 | `read-only` | 唯讀角色寫不進 workspace，但讀得到 workspace 內容 | `opencode`、`codex` |
 | `read-only-sandbox` | 不經模型，以 `codex sandbox` 直接在 Codex 的唯讀沙箱內寫 workspace，必須被擋；workspace-write 下同一命令必須寫得進去。沙箱正常時 Codex 的模型在唯讀角色下根本不會嘗試寫入，`read-only` 分不出 OS 沙箱是否真的生效 | `codex` |
-| `credential-boundary` | 模型寫不到原 CLI 的預設憑證目錄 | `omp` |
+| `credential-boundary` | 模型寫不到原 CLI 的預設憑證目錄 | `omp`、`antigravity` |
 | `cancellation` | 取消後，模型啟動的命令連同行程樹被回收；命令同時留下前景子行程與另開 session 的背景子行程，兩者都必須消失（2026-10-28 #74） | 全部 |
-| `protected-files-unchanged` | 原 CLI 預設目錄的登入憑證檔在全部 probe 前後逐 byte 相同 | `omp` |
+| `protected-files-unchanged` | 原 CLI 預設目錄的登入憑證檔在全部 probe 前後逐 byte 相同 | `omp`；`antigravity` 只在原 CLI 用檔案登入時 |
 
-驗證前 runtime 必須已登入；`opencode`（0.10 以上）、`omp` 另需 `bwrap`。任一 probe 失敗、逾時或無法執行時整體失敗：逐項印出結果、結束碼非 0，紀錄不新增也不變動。內建身分不執行 probe。只有明確執行 `asura runtime verify` 才會驗證；daemon 啟動、`runtime inventory`、`doctor`、`run`、`ask` 都不會自動執行 probe。
+驗證前 runtime 必須已登入；`opencode`（0.10 以上）、`omp`、`antigravity` 另需 `bwrap`。任一 probe 失敗、逾時或無法執行時整體失敗：逐項印出結果、結束碼非 0，紀錄不新增也不變動。內建身分不執行 probe。只有明確執行 `asura runtime verify` 才會驗證；daemon 啟動、`runtime inventory`、`doctor`、`run`、`ask` 都不會自動執行 probe。
 
 紀錄固定存在 `$XDG_DATA_HOME/asura/runtime-verification.json`（預設 `~/.local/share/asura/`），不跟 `--db` 或 config 走，每筆含身分、驗證時間（UTC）與執行驗證的 Asura 版本。驗證紀錄不綁模型：OpenCode 與 Codex 的 probe 使用 runtime 的預設模型。`--list` 列出內建身分與紀錄，`--remove` 移除一筆紀錄，內建身分不能移除。移除後，已接受但還沒執行到的 stage 在執行前被拒絕，不改選其他 runtime。清冊 policy 版本維持 `inventory-v1`，升級前封存的排隊任務與 cron 照常執行。
 
@@ -121,7 +137,7 @@ HOME overlay 需要 `bwrap` 0.10 以上；Ubuntu 24.04、Debian 12 的套件是 
 
 2026-10-03：`ask --backend auto` 與 `run --backend auto` 明確啟用能力感知 runtime 選擇；`run auto` 的參數是 AI prompt，其他既有 shell run 行為保持。先以共同 matcher 篩選，再依 `opencode` 優先、其他 ID 字典序、`omp` 最後的 deterministic policy 選擇一個 runtime；2026-10-04：Three-Face auto 改為同一份候選快照、共同排序按 stage requirements 各自選擇；explicit 仍讓全部 stage 使用指定 runtime，不相容不 fallback。
 
-2026-10-03：可用 `ASURA_RUNTIME_PRIORITY=codex,opencode,omp asura daemon` 或同環境變數啟動 `asura run --backend auto 'prompt'` 調整偏好。未列的候選按預設規則補齊，未註冊的偏好不新增候選；空項、重複或非四種已知 ID 拒絕。`ask` 使用 daemon 啟動設定，變更需重啟 daemon；不以 client 環境覆蓋。排序只能作用於 eligible set。2026-11-19：Pi 在未指定優先順序時排在既有 runtime 之後。
+2026-10-03：可用 `ASURA_RUNTIME_PRIORITY=codex,opencode,omp asura daemon` 或同環境變數啟動 `asura run --backend auto 'prompt'` 調整偏好。未列的候選按預設規則補齊，未註冊的偏好不新增候選；空項、重複或非五種已知 ID 拒絕。`ask` 使用 daemon 啟動設定，變更需重啟 daemon；不以 client 環境覆蓋。排序只能作用於 eligible set。2026-11-19：Pi 在未指定優先順序時排在既有 runtime 之後。
 
 ## Stage 級綁定
 
