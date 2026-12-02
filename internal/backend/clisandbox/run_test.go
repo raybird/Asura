@@ -117,7 +117,20 @@ printf updated > "$PI_CODING_AGENT_DIR/agent.db"`}
 
 // 2026-12-02：Antigravity 以 HOME 指向專用 profile，原本的 ~/.gemini/antigravity-cli 保持隔離；未指定 ProfileEnv 時不執行。
 func TestProfileHomeMount(t *testing.T) {
-	home, workspace := t.TempDir(), t.TempDir()
+	// home 不可放在 /tmp：沙箱另以 tmpfs 遮住 /tmp，會讓 HOME 的遮蔽沒被驗到。
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.MkdirTemp(cache, "asura-clisandbox-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	workspace := t.TempDir()
 	profile := filepath.Join(home, ".gemini", "asura-agent")
 	original := filepath.Join(home, ".gemini", "antigravity-cli")
 	for _, dir := range []string{filepath.Join(profile, ".gemini", "antigravity-cli"), original} {
@@ -133,6 +146,7 @@ func TestProfileHomeMount(t *testing.T) {
 			return []string{"-ec", `test "$HOME" = "` + profile + `"
 test -z "$PI_CODING_AGENT_DIR"
 test ! -e "` + filepath.Join(original, "token") + `"
+test -z "$(ls -A /run/user)"
 test "$(cat "$HOME/.gemini/antigravity-cli/token")" = fixture
 printf updated > "$HOME/.gemini/antigravity-cli/token"`}
 		},

@@ -253,6 +253,8 @@ Asura/
 
 2026-09-30：目前 Registry 提供 opencode（預設）、codex、omp、antigravity；新 adapter 邏輯限於 backend 套件及 CLI／Daemon composition。OMP 固定 18.4.4／Bun 1.4.2，Antigravity 固定 1.2.13，hash 驗證後複製 runtime 並唯讀掛載，避免來源更新競態。bwrap PID／IPC namespace、私人 HOME／tmp／dev 與 memfd access-only 登入隔離為必要前提；無支援或登入過期即拒絕。2026-10-04：新 adapter 不宣告 read_only_sandbox，Three-Face explicit 在接受前拒絕；auto 可只將其綁定 Striker。provider transport retry 不視為 Asura 新 attempt；不增加 failover、resume 或自動更新登入。最後驗證日期：2026-09-30，證據見 [issue 25](../../issues/issue-25/evidence/README.md)。
 
+2026-12-02：Antigravity 改由 agy 自行管理專用 HOME（`~/.gemini/asura-agent`）的檔案登入，取代 memfd access-only 快照；Asura 執行任務時不讀取 keyring 或 token，沙箱遮住 `/run/user` 使 agy 不使用 keyring。內建身分改為 1.5.21、固定模型 `gemini-4-hydrogen-high`；RuntimeProber 另檢查專用目錄存在且為 0700。理由是 Antigravity 使用條款第 6 條禁止 OAuth token 在官方 runtime 以外使用。細節見 [runtime 指南](../../guides/runtimes.md#antigravity)。
+
 ### 7.2 異常防禦與故障轉移
 
 > [!NOTE]

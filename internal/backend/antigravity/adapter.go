@@ -75,7 +75,9 @@ func (a *Adapter) Run(ctx context.Context, req *backend.ExecutionRequest) (*back
 	}
 	// 2026-12-02：agy 自行讀寫專用 HOME 的檔案登入，Asura 不讀取或改寫 OAuth token；沙箱內沒有 D-Bus，agy 不會用 keyring。
 	return clisandbox.Run(ctx, req, clisandbox.Config{ID: a.ID(), Version: version, Home: a.cfg.Home, ProfileDir: ProfileDir(a.cfg.Home), ProfileEnv: "HOME",
-		Program: []string{a.cfg.BinaryPath}, PinnedFiles: []clisandbox.PinnedFile{{Path: a.cfg.BinaryPath, SHA256: digest}}, ReadOnlyPaths: []string{a.cfg.BinaryPath},
+		// 主機上有 D-Bus 時 agy 會改寫 keyring 的原登入，登入步驟必須遮住 /run/user（2026-12-02）。
+		ProfileHint: "log in without D-Bus as shown in docs/guides/runtimes.md, with HOME set to " + ProfileDir(a.cfg.Home),
+		Program:     []string{a.cfg.BinaryPath}, PinnedFiles: []clisandbox.PinnedFile{{Path: a.cfg.BinaryPath, SHA256: digest}}, ReadOnlyPaths: []string{a.cfg.BinaryPath},
 		Args: func(string) []string {
 			return []string{"--mode", "accept-edits", "--model", Model, "--disable-slash-commands", "--dangerously-skip-permissions", "--output-format", "stream-json", "--print-timeout", "0", "--print=" + req.Prompt}
 		},

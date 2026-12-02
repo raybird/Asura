@@ -24,7 +24,9 @@ type Config struct {
 	PinnedTrees                   []PinnedFile
 	ID, Version, Home, ProfileDir string
 	// ProfileEnv 是 CLI 用來找專用登入目錄的環境變數；HOME 表示整個 HOME 改指向 ProfileDir（2026-12-02 Antigravity）。
-	ProfileEnv                        string
+	ProfileEnv string
+	// ProfileHint 取代預設的登入提示（2026-12-02）。
+	ProfileHint                       string
 	Program                           []string
 	ReadOnlyPaths                     []string
 	Settings                          []byte
@@ -33,6 +35,20 @@ type Config struct {
 	Parse                             func(string, string) (*backend.ExecutionResult, error)
 	OnProcessStarted, OnProcessExited func(context.Context, int)
 	BeforeStart                       func(context.Context) (func(), error)
+}
+
+// CheckProfileDir 確認專用登入目錄存在、不是 symlink，且只有擁有者能存取；
+// 執行前與 adapter 判定可用性時共用（2026-12-02）。不讀取目錄內容。
+func CheckProfileDir(dir string) error {
+	profile, err := filepath.EvalSymlinks(dir)
+	if err != nil || profile != dir {
+		return errors.New("CLI profile directory missing or redirected")
+	}
+	info, err := os.Stat(profile)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("CLI profile directory must be private (mode 0700)")
+	}
+	return nil
 }
 
 func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backend.ExecutionResult, error) {
@@ -89,18 +105,12 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 		if e == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
 			return fail(backend.FailureUnsupported, errors.New("workspace overlaps CLI profile directory"))
 		}
-		profile, e := filepath.EvalSymlinks(cfg.ProfileDir)
-		if e != nil || profile != cfg.ProfileDir {
-			hint := "log in with " + cfg.ProfileEnv + " set to " + cfg.ProfileDir
-			if cfg.ProfileEnv == "HOME" {
-				// 2026-12-02：主機上有 D-Bus 時 agy 會改寫 keyring 的原登入，登入步驟必須遮住 /run/user。
-				hint = "log in without D-Bus as shown in docs/guides/runtimes.md, with HOME set to " + cfg.ProfileDir
+		if e := CheckProfileDir(cfg.ProfileDir); e != nil {
+			hint := cfg.ProfileHint
+			if hint == "" {
+				hint = "log in with " + cfg.ProfileEnv + " set to " + cfg.ProfileDir
 			}
-			return fail(backend.FailureAuth, errors.New("CLI profile directory missing or redirected; "+hint))
-		}
-		info, e := os.Stat(profile)
-		if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-			return fail(backend.FailureAuth, errors.New("CLI profile directory must be private (mode 0700)"))
+			return fail(backend.FailureAuth, fmt.Errorf("%w; %s", e, hint))
 		}
 	}
 	probe := exec.CommandContext(ctx, bwrap, "--unshare-pid", "--unshare-ipc", "--ro-bind", "/", "/", "--proc", "/proc", "--die-with-parent", "--", "/usr/bin/true")

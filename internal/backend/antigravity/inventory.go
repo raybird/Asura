@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"asura/internal/backend"
 	"asura/internal/backend/clisandbox"
 	"context"
 	"path/filepath"
@@ -14,6 +15,10 @@ func (a *Adapter) Probe(ctx context.Context) (string, error) {
 	}
 	if err := clisandbox.ProbeSandboxDependency(ctx); err != nil {
 		return "", err
+	}
+	// 2026-12-02：專用登入目錄是執行前提；缺少時判為不可用，auto 不會選到必定失敗的 runtime。
+	if clisandbox.CheckProfileDir(ProfileDir(a.cfg.Home)) != nil {
+		return "", &backend.ProbeError{Reason: backend.ConfigurationInvalid}
 	}
 	return version, nil
 }

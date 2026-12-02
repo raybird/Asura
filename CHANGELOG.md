@@ -10,7 +10,7 @@
 
 ### 🔄 相容性
 - **[OMP]**：2026-11-19 改由 OMP CLI 管理專用登入目錄，移除 Asura 的 OAuth 憑證快照。升級前請依 [runtime 指南](docs/guides/runtimes.md) 重新登入。
-- **[Antigravity]**：2026-12-02 改由 agy 管理專用登入目錄 `~/.gemini/asura-agent`，Asura 不再讀取 keyring 或改寫 OAuth token；內建身分改為 CLI 1.5.21，固定模型改為 `gemini-4-hydrogen-high`（原 `gemini-3.8-flash-low` 已下架）。依 [Antigravity 使用條款](https://antigravity.google/terms)第 6 條（2026-12-02 查閱），透過 headless 模式執行未經修改的 agy 屬允許範圍。升級前請依 [runtime 指南](docs/guides/runtimes.md#antigravity) 在不經 D-Bus 的環境登入。
+- **[Antigravity]**：2026-12-02 改由 agy 管理專用登入目錄 `~/.gemini/asura-agent`，Asura 執行任務時不再讀取 keyring 或改寫 OAuth token；內建身分改為 CLI 1.5.21，固定模型改為 `gemini-4-hydrogen-high`（原 `gemini-3.8-flash-low` 已下架）。依本專案對 [Antigravity 使用條款](https://antigravity.google/terms)第 6 條（2026-12-02 查閱）的解讀，透過 headless 模式執行未經修改的 agy 屬允許範圍。專用目錄缺少或權限不是 0700 時判為 `configuration_invalid`。升級前請依 [runtime 指南](docs/guides/runtimes.md#antigravity) 在不經 D-Bus 的環境登入。
 - **[runtime]**：OpenCode 需要 `bwrap` 0.10 以上（Ubuntu 24.04、Debian 12 的套件是 0.9.0）。找不到 `bwrap` 或版本太舊時，整個 OpenCode（包含唯讀角色）判為 `dependency_not_found`；無法建立 namespace 時寫入角色在啟動 opencode 前失敗，都不在沙箱外執行；寫入角色在沙箱內對 HOME（data、state 以外）的寫入不會保存 (#75)
 - **[runtime]**：四個 runtime 只接受內建已驗證的身分（OpenCode 1.18.23、Codex 0.155.0、OMP 18.4.4、Antigravity 1.5.21），或驗證紀錄中身分相符的安裝。其他版本判為新的 reason `version_unverified`，在模型呼叫前拒絕；`doctor` 與拒絕訊息提示 `asura runtime verify <runtime>`。daemon、`runtime inventory`、`doctor`、本機 `run` 使用同一規則：OpenCode 原本在本機 `run`、`doctor` 與 `runtime inventory` 接受任何 1.18.x（daemon 只接受 1.18.23），現在未驗證的 1.18.x 一律拒絕。清冊 policy 維持 `inventory-v1`，升級前封存的排隊任務與 cron 不受影響 (#73)
 

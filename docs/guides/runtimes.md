@@ -21,9 +21,9 @@ Asura 只將這個專用目錄以可寫方式掛進沙箱，原有的 `~/.omp/ag
 
 ## Antigravity
 
-2026-12-02：Antigravity 內建身分為 CLI（`agy`）1.5.21，固定使用 `gemini-4-hydrogen-high`，任務指定其他模型時在模型呼叫前拒絕。需要 Linux `bwrap`，只能擔任 Striker。Asura 以 headless 模式 `agy --print` 執行未經修改的 CLI，依 [Antigravity 使用條款](https://antigravity.google/terms)第 6 條與 [FAQ](https://antigravity.google/docs/faq)（2026-12-02 查閱）屬允許範圍；條款仍禁止把 OAuth token 拿到官方 runtime 以外使用，以及多人共用帳號。
+2026-12-02：Antigravity 內建身分為 CLI（`agy`）1.5.21，固定使用 `gemini-4-hydrogen-high`，任務指定其他模型時在模型呼叫前拒絕。需要 Linux `bwrap`，只能擔任 Striker。Asura 以 headless 模式 `agy --print` 執行未經修改的 CLI，依本專案對 [Antigravity 使用條款](https://antigravity.google/terms)第 6 條與 [FAQ](https://antigravity.google/docs/faq)（2026-12-02 查閱）的解讀，屬允許範圍；條款仍禁止把 OAuth token 拿到官方 runtime 以外使用，以及多人共用帳號。
 
-agy 預設把登入存在 keyring。沙箱內沒有 D-Bus，agy 改用專用 HOME 底下的檔案登入，由 agy 自行讀取與更新；Asura 不讀取 keyring，也不讀寫 token。先用執行 Asura 的 OS 帳號登入專用目錄：
+agy 預設把登入存在 keyring。沙箱內沒有 D-Bus，agy 改用專用 HOME 底下的檔案登入，由 agy 自行讀取與更新；Asura 執行任務時不讀取 keyring，也不讀寫 token。`asura runtime verify antigravity` 驗證非內建版本時，若原本的 `~/.gemini/antigravity-cli/antigravity-oauth-token` 存在，只在全部 probe 前後比對它的內容未被改動，不拿來使用。先用執行 Asura 的 OS 帳號登入專用目錄：
 
 ```bash
 install -d -m 700 "$HOME/.gemini/asura-agent"
@@ -33,6 +33,16 @@ bwrap --dev-bind / / --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="
 依提示在瀏覽器授權後貼回授權碼。登入時必須遮住 `/run/user`：只拿掉 `DBUS_SESSION_BUS_ADDRESS` 時，agy 仍會經 `/run/user/<uid>/bus` 找到 keyring，改寫原本的登入。
 
 Asura 只將專用目錄以可寫方式掛進沙箱並把 HOME 指向它，原本的 `~/.gemini/antigravity-cli` 仍被遮蔽。任務內執行的程式能讀寫專用目錄及其中的登入檔，因此只應用於信任的任務。
+
+專用目錄不存在、是 symlink 或權限不是只有擁有者可存取（0700）時，`runtime inventory`、`doctor` 與 admission 判為 `configuration_invalid`，`auto` 不會選到它；判定時只檢查目錄本身，不讀其中的登入檔。
+
+專用目錄會持續累積 agy 的狀態：對話紀錄（`conversations`）、`brain`、`implicit` 與 log，所有任務共用同一份，不像 OMP、Pi 以 `--no-session` 執行。agy 1.5.21 沒有文件記載的設定可以關閉這些留存（2026-12-02 查閱 [CLI 設定](https://antigravity.google/docs/cli/reference)）。需要清理時用 agy 自己的命令，同樣遮住 `/run/user`：
+
+```bash
+bwrap --dev-bind / / --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="$HOME/.gemini/asura-agent" agy conversations clean --older-than 30d --yes
+```
+
+agy 在沙箱內會檢查更新，但安裝目錄唯讀，更新一律跳過；沙箱執行的是固定雜湊的副本，更新不會改變執行的版本。
 
 ## Pi
 
@@ -152,7 +162,7 @@ HOME overlay 需要 `bwrap` 0.10 以上；Ubuntu 24.04、Debian 12 的套件是 
 ./bin/asura runtime inventory --socket /path/to/asura.sock
 ```
 
-2026-10-04：Daemon 與 local auto 明確註冊 OpenCode/Codex/OMP/Pi，缺 binary 也保留 registered entry。每次 admission 使用 fresh inventory，先排除 unavailable/unknown，再做 capability filter 與原 deterministic priority；單一版本失敗／逾時不污染其他候選。explicit 只探測指定 runtime，不可用則帶 reason 拒絕，不 fallback。最多 32 entries、每 probe 3 秒、整批 5 秒，timeout 為 unknown；panic/error 為 unavailable。snapshot 排序與序列化不受完成順序影響。Web task API 支援 additive `backend:"auto"`，沒有新增設定編輯頁。
+2026-10-04：Daemon 與 local auto 明確註冊 OpenCode/Codex/OMP/Antigravity/Pi，缺 binary 也保留 registered entry。每次 admission 使用 fresh inventory，先排除 unavailable/unknown，再做 capability filter 與原 deterministic priority；單一版本失敗／逾時不污染其他候選。explicit 只探測指定 runtime，不可用則帶 reason 拒絕，不 fallback。最多 32 entries、每 probe 3 秒、整批 5 秒，timeout 為 unknown；panic/error 為 unavailable。snapshot 排序與序列化不受完成順序影響。Web task API 支援 additive `backend:"auto"`，沒有新增設定編輯頁。
 
 2026-10-04：Web 的「Runtime 可用性清冊」與 `GET /api/runtime-inventory` 提供已登入使用者唯讀查詢。Task status/audit 顯示該次封存 inventory、availability reason、capability rejection、stage selection/binding 與實際 guard；不把 fresh 狀態回填到舊 Task。legacy capability-v1／stage-binding-v1 保留原讀取語意，inventory 顯示未封存。
 

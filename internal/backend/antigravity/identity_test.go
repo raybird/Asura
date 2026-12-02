@@ -39,6 +39,10 @@ func TestAntigravityIdentityPolicy(t *testing.T) {
 	if err := verification.Add(records, verification.Record{Identity: verification.Identity{Runtime: "antigravity", Version: "1.4.4", Digest: sum}, VerifiedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	// 2026-12-02：可用還需要專用登入目錄。
+	if err := os.MkdirAll(ProfileDir(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if e := inventory(); e.ReasonCode != backend.ProbeOK || e.Descriptor == nil || e.Descriptor.Version != "1.4.4" {
 		t.Fatalf("verified antigravity: %+v", e)
 	}
