@@ -20,9 +20,13 @@ import (
 type PinnedFile struct{ Path, SHA256 string }
 
 type Config struct {
-	PinnedFiles                       []PinnedFile
-	PinnedTrees                       []PinnedFile
-	ID, Version, Home, ProfileDir     string
+	PinnedFiles                   []PinnedFile
+	PinnedTrees                   []PinnedFile
+	ID, Version, Home, ProfileDir string
+	// ProfileEnv 是 CLI 用來找專用登入目錄的環境變數；HOME 表示整個 HOME 改指向 ProfileDir（2026-12-02 Antigravity）。
+	ProfileEnv string
+	// ProfileHint 取代預設的登入提示（2026-12-02）。
+	ProfileHint                       string
 	Program                           []string
 	ReadOnlyPaths                     []string
 	Settings                          []byte
@@ -32,6 +36,28 @@ type Config struct {
 	OnProcessStarted, OnProcessExited func(context.Context, int)
 	BeforeStart                       func(context.Context) (func(), error)
 }
+
+// CheckProfileDir 確認專用登入目錄存在、不是 symlink，且只有擁有者能存取；
+// 執行前與 adapter 判定可用性時共用（2026-12-02）。不讀取目錄內容。
+func CheckProfileDir(dir string) error {
+	profile, err := filepath.EvalSymlinks(dir)
+	if err != nil || profile != dir {
+		return errProfileMissing
+	}
+	info, err := os.Stat(profile)
+	if err != nil || !info.IsDir() {
+		return errProfileMissing
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return errProfileShared
+	}
+	return nil
+}
+
+var (
+	errProfileMissing = errors.New("CLI profile directory missing or redirected")
+	errProfileShared  = errors.New("CLI profile directory must be private (mode 0700)")
+)
 
 func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backend.ExecutionResult, error) {
 	result := &backend.ExecutionResult{BackendID: cfg.ID, BackendVersion: cfg.Version, StartedAt: time.Now()}
@@ -53,7 +79,7 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 	if err != nil {
 		return fail(backend.FailureUnavailable, err)
 	}
-	if cfg.Parse == nil || cfg.Args == nil || len(cfg.Program) == 0 {
+	if cfg.Parse == nil || cfg.Args == nil || len(cfg.Program) == 0 || cfg.ProfileDir != "" && cfg.ProfileEnv == "" {
 		return fail(backend.FailureUnavailable, errors.New("incomplete adapter configuration"))
 	}
 	workspace, err := filepath.Abs(req.Workspace)
@@ -87,13 +113,15 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 		if e == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
 			return fail(backend.FailureUnsupported, errors.New("workspace overlaps CLI profile directory"))
 		}
-		profile, e := filepath.EvalSymlinks(cfg.ProfileDir)
-		if e != nil || profile != cfg.ProfileDir {
-			return fail(backend.FailureAuth, errors.New("CLI profile directory missing or redirected; log in with PI_CODING_AGENT_DIR set to "+cfg.ProfileDir))
-		}
-		info, e := os.Stat(profile)
-		if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-			return fail(backend.FailureAuth, errors.New("CLI profile directory must be private (mode 0700)"))
+		if e := CheckProfileDir(cfg.ProfileDir); e != nil {
+			hint := cfg.ProfileHint
+			if hint == "" {
+				hint = "log in with " + cfg.ProfileEnv + " set to " + cfg.ProfileDir
+			}
+			if errors.Is(e, errProfileShared) {
+				hint = "run: chmod 700 " + cfg.ProfileDir
+			}
+			return fail(backend.FailureAuth, fmt.Errorf("%w; %s", e, hint))
 		}
 	}
 	probe := exec.CommandContext(ctx, bwrap, "--unshare-pid", "--unshare-ipc", "--ro-bind", "/", "/", "--proc", "/proc", "--die-with-parent", "--", "/usr/bin/true")
@@ -149,9 +177,13 @@ func Run(ctx context.Context, req *backend.ExecutionRequest, cfg Config) (*backe
 	if cfg.ProfileDir != "" {
 		args = append(args, "--bind", cfg.ProfileDir, cfg.ProfileDir)
 	}
-	args = append(args, "--bind", root, root, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--clearenv", "--setenv", "HOME", cfg.Home, "--setenv", "PATH", "/usr/bin:/bin")
-	if cfg.ProfileDir != "" {
-		args = append(args, "--setenv", "PI_CODING_AGENT_DIR", cfg.ProfileDir)
+	home := cfg.Home
+	if cfg.ProfileDir != "" && cfg.ProfileEnv == "HOME" {
+		home = cfg.ProfileDir
+	}
+	args = append(args, "--bind", root, root, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--clearenv", "--setenv", "HOME", home, "--setenv", "PATH", "/usr/bin:/bin")
+	if cfg.ProfileDir != "" && cfg.ProfileEnv != "HOME" {
+		args = append(args, "--setenv", cfg.ProfileEnv, cfg.ProfileDir)
 	}
 	args = append(args, "--")
 

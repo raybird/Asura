@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,7 +88,7 @@ func TestProfileMount(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := Config{ID: "probe", Home: home, ProfileDir: profile, Program: []string{"/bin/sh"},
+	cfg := Config{ID: "probe", Home: home, ProfileDir: profile, ProfileEnv: "PI_CODING_AGENT_DIR", Program: []string{"/bin/sh"},
 		Args: func(string) []string {
 			return []string{"-ec", `test -n "$PI_CODING_AGENT_DIR"
 test "$(cat "$PI_CODING_AGENT_DIR/agent.db")" = fixture
@@ -112,6 +113,121 @@ printf updated > "$PI_CODING_AGENT_DIR/agent.db"`}
 		if err != nil || string(got) != want {
 			t.Fatalf("%s: contents=%q error=%v", dir, got, err)
 		}
+	}
+}
+
+// 2026-12-02：Antigravity 以 HOME 指向專用 profile，原本的 ~/.gemini/antigravity-cli 保持隔離；未指定 ProfileEnv 時不執行。
+func TestProfileHomeMount(t *testing.T) {
+	// home 不可放在 /tmp：沙箱另以 tmpfs 遮住 /tmp，會讓 HOME 的遮蔽沒被驗到。
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(cache, "/tmp/") || strings.HasPrefix(cache, "/var/tmp/") {
+		t.Skipf("cache %s is masked by the /tmp tmpfs; HOME masking cannot be observed", cache)
+	}
+	// 主機 /run/user 沒有項目時驗不到它的遮蔽，只略過這一項斷言，其餘照跑。
+	runUserCheck := `test -z "$(ls -A /run/user)"`
+	if entries, err := os.ReadDir("/run/user"); err != nil || len(entries) == 0 {
+		t.Log("host has no /run/user entries; skipping the /run/user masking assertion")
+		runUserCheck = "true"
+	}
+	home, err := os.MkdirTemp(cache, "asura-clisandbox-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	workspace := t.TempDir()
+	profile := filepath.Join(home, ".gemini", "asura-agent")
+	original := filepath.Join(home, ".gemini", "antigravity-cli")
+	for _, dir := range []string{filepath.Join(profile, ".gemini", "antigravity-cli"), original} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "token"), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := Config{ID: "probe", Home: home, ProfileDir: profile, Program: []string{"/bin/sh"},
+		Args: func(string) []string {
+			return []string{"-ec", `test "$HOME" = "` + profile + `"
+test -z "$PI_CODING_AGENT_DIR"
+test ! -e "` + filepath.Join(original, "token") + `"
+` + runUserCheck + `
+test "$(cat "$HOME/.gemini/antigravity-cli/token")" = fixture
+printf updated > "$HOME/.gemini/antigravity-cli/token"`}
+		},
+		Parse: func(string, string) (*backend.ExecutionResult, error) { return &backend.ExecutionResult{}, nil },
+	}
+	r, err := Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: workspace}, cfg)
+	if err == nil || r.FailureClass != backend.FailureUnavailable {
+		t.Fatalf("profile without ProfileEnv accepted: %+v, %v", r, err)
+	}
+	cfg.ProfileEnv = "HOME"
+	r, err = Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: workspace}, cfg)
+	if r.FailureClass == backend.FailureUnavailable {
+		t.Skipf("namespace unavailable: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{filepath.Join(profile, ".gemini", "antigravity-cli", "token"): "updated", filepath.Join(original, "token"): "fixture"} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: contents=%q error=%v", path, got, err)
+		}
+	}
+}
+
+// 2026-12-02：專用目錄的判定（Run 與 adapter Probe 共用）；權限過寬時提示 chmod，而不是重新登入。
+func TestCheckProfileDir(t *testing.T) {
+	root := t.TempDir()
+	mk := func(name string, mode os.FileMode) string {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	private := mk("private", 0700)
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(private, link); err != nil {
+		t.Fatal(err)
+	}
+	mk(filepath.Join("private", "nested"), 0700)
+	for name, c := range map[string]struct {
+		dir  string
+		want error
+	}{
+		"missing":        {filepath.Join(root, "missing"), errProfileMissing},
+		"file":           {file, errProfileMissing},
+		"symlink":        {link, errProfileMissing},
+		"symlink parent": {filepath.Join(link, "nested"), errProfileMissing},
+		"shared":         {mk("shared", 0755), errProfileShared},
+		"group":          {mk("group", 0750), errProfileShared},
+		"private":        {private, nil},
+		"read-only":      {mk("readonly", 0500), nil},
+	} {
+		if got := CheckProfileDir(c.dir); got != c.want {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
+	}
+	shared := filepath.Join(root, "shared")
+	cfg := Config{ID: "probe", Home: t.TempDir(), ProfileDir: shared, ProfileEnv: "HOME", ProfileHint: "log in again", Program: []string{"/bin/true"},
+		Args: func(string) []string { return nil }, Parse: func(string, string) (*backend.ExecutionResult, error) { return &backend.ExecutionResult{}, nil }}
+	r, err := Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: t.TempDir()}, cfg)
+	if r.FailureClass == backend.FailureUnavailable {
+		t.Skipf("bwrap unavailable: %v", err)
+	}
+	if err == nil || r.FailureClass != backend.FailureAuth || !strings.Contains(err.Error(), "chmod 700 "+shared) || strings.Contains(err.Error(), "log in again") {
+		t.Fatalf("shared profile: %+v, %v", r, err)
 	}
 }
 

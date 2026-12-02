@@ -10,12 +10,12 @@
 
 ### 🔄 相容性
 - **[OMP]**：2026-11-19 改由 OMP CLI 管理專用登入目錄，移除 Asura 的 OAuth 憑證快照。升級前請依 [runtime 指南](docs/guides/runtimes.md) 重新登入。
-- **[runtime]**：2026-11-19 因使用條款變更與停權風險，移除 Antigravity CLI 支援。升級前請從 `ASURA_RUNTIME_PRIORITY` 或 `runtime_priority` 移除 `antigravity`，並更新明確指定該後端的呼叫與排程。
+- **[Antigravity]**：2026-12-02 改由 agy 管理專用登入目錄 `~/.gemini/asura-agent`，Asura 執行任務時不再讀取 keyring 或改寫 OAuth token；內建身分改為 CLI 1.5.21，固定模型改為 `gemini-4-hydrogen-high`（原 `gemini-3.8-flash-low` 已下架）。依本專案對 [Antigravity 使用條款](https://antigravity.google/terms)第 6 條（2026-12-02 查閱）的解讀，透過 headless 模式執行未經修改的 agy 屬允許範圍。專用目錄缺少、路徑含 symlink 或群組與其他人有權限時判為 `configuration_invalid`，`doctor` 與拒絕訊息附上處理提示。升級前請依 [runtime 指南](docs/guides/runtimes.md#antigravity) 在不經 D-Bus 的環境登入。
 - **[runtime]**：OpenCode 需要 `bwrap` 0.10 以上（Ubuntu 24.04、Debian 12 的套件是 0.9.0）。找不到 `bwrap` 或版本太舊時，整個 OpenCode（包含唯讀角色）判為 `dependency_not_found`；無法建立 namespace 時寫入角色在啟動 opencode 前失敗，都不在沙箱外執行；寫入角色在沙箱內對 HOME（data、state 以外）的寫入不會保存 (#75)
-- **[runtime]**：三個 runtime 只接受內建已驗證的身分（OpenCode 1.18.23、Codex 0.155.0、OMP 18.4.4），或驗證紀錄中身分相符的安裝。其他版本判為新的 reason `version_unverified`，在模型呼叫前拒絕；`doctor` 與拒絕訊息提示 `asura runtime verify <runtime>`。daemon、`runtime inventory`、`doctor`、本機 `run` 使用同一規則：OpenCode 原本在本機 `run`、`doctor` 與 `runtime inventory` 接受任何 1.18.x（daemon 只接受 1.18.23），現在未驗證的 1.18.x 一律拒絕。清冊 policy 維持 `inventory-v1`，升級前封存的排隊任務與 cron 不受影響 (#73)
+- **[runtime]**：四個 runtime 只接受內建已驗證的身分（OpenCode 1.18.23、Codex 0.155.0、OMP 18.4.4、Antigravity 1.5.21），或驗證紀錄中身分相符的安裝。其他版本判為新的 reason `version_unverified`，在模型呼叫前拒絕；`doctor` 與拒絕訊息提示 `asura runtime verify <runtime>`。daemon、`runtime inventory`、`doctor`、本機 `run` 使用同一規則：OpenCode 原本在本機 `run`、`doctor` 與 `runtime inventory` 接受任何 1.18.x（daemon 只接受 1.18.23），現在未驗證的 1.18.x 一律拒絕。清冊 policy 維持 `inventory-v1`，升級前封存的排隊任務與 cron 不受影響 (#73)
 
 ### 🐛 錯誤修正 (Bug Fixes)
-- **[runtime]**：取消任務後，Codex 與 OpenCode 由模型啟動的命令會繼續執行（Codex 的命令跑在另開 process group 的 PID namespace 裡，OpenCode 的 bash 工具另開 session），內建版本也一樣。現在 Codex 與 OpenCode 的所有取消路徑（行程內取消、`asura cancel`、engine 取消）都會凍結並回收 runtime process group 成員的整棵子孫樹；OMP 照舊由 clisandbox 的 PID namespace 一併回收。`runtime verify` 的 cancellation probe 改為同時留下另開 session 的背景子行程，取消後必須一併消失 (#74)
+- **[runtime]**：取消任務後，Codex 與 OpenCode 由模型啟動的命令會繼續執行（Codex 的命令跑在另開 process group 的 PID namespace 裡，OpenCode 的 bash 工具另開 session），內建版本也一樣。現在 Codex 與 OpenCode 的所有取消路徑（行程內取消、`asura cancel`、engine 取消）都會凍結並回收 runtime process group 成員的整棵子孫樹；OMP 與 Antigravity 照舊由 clisandbox 的 PID namespace 一併回收。`runtime verify` 的 cancellation probe 改為同時留下另開 session 的背景子行程，取消後必須一併消失 (#74)
 
 ### 🔒 安全性 (Security)
 - **[runtime]**：OpenCode 的寫入角色改在 Asura 啟動的 `bwrap` 裡執行，模型的命令寫不到 workspace 外，內建版本也一樣。寫回主機的只有 workspace 與 OpenCode 的 data、state 目錄；HOME 其他部分是暫時 overlay，`/tmp`、`/var/tmp`、`/run` 換成 tmpfs，連不到主機的 docker socket 與 session bus。取消時一併回收已脫離行程樹的命令。workspace 等於或包含 HOME、`/tmp`、`/var/tmp`、`/run` 時，寫入角色以 unsupported 拒絕。OpenCode 新版本（例如 1.18.31）因此可以通過 `runtime verify` (#75)
@@ -23,7 +23,7 @@
 
 ### 📌 已知限制
 - Codex 的唯讀沙箱檢查驗的是 `codex sandbox -P :read-only`。正式任務的 `codex exec -s read-only` 交給 OS 沙箱的權限設定，在 0.163.0 上已確認與它相同；這是 Codex 的內部行為，新版本需要重新確認 (#73, #74)
-- OpenCode 寫入角色的沙箱沒有網路隔離，localhost 上的服務、abstract unix socket 與 `/run` 以外權限開放的 socket 仍連得到（#85）；OpenCode 的 data 目錄（含 `auth.json`、`opencode.db`）可寫（#87）；OMP 的沙箱仍連得到 docker socket（#84） (#75)
+- OpenCode 寫入角色的沙箱沒有網路隔離，localhost 上的服務、abstract unix socket 與 `/run` 以外權限開放的 socket 仍連得到（#85）；OpenCode 的 data 目錄（含 `auth.json`、`opencode.db`）可寫（#87）；OMP、Antigravity 的沙箱仍連得到 docker socket（#84） (#75)
 
 ## [v1.2.0] - 2026-10-16
 

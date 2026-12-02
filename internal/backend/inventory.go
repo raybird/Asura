@@ -325,8 +325,8 @@ func (e *InventoryAdmissionError) Error() string {
 	for _, entry := range e.Snapshot.Entries {
 		if entry.AvailabilityState != Available {
 			reasons = append(reasons, entry.RuntimeID+":"+string(entry.ReasonCode))
-			if entry.ReasonCode == VersionUnverified {
-				hints += "; " + VerifyHint(entry.RuntimeID)
+			if hint := AvailabilityHint(entry.RuntimeID, entry.ReasonCode); hint != "" {
+				hints += "; " + hint
 			}
 		}
 	}
@@ -336,6 +336,18 @@ func (e *InventoryAdmissionError) Error() string {
 // VerifyHint 2026-10-21：issue-73，未驗證的 runtime 版本一律提示同一個命令。
 func VerifyHint(runtimeID string) string {
 	return "to use this " + runtimeID + " version, run: asura runtime verify " + runtimeID
+}
+
+// AvailabilityHint 2026-12-02：不可用原因的處理提示，doctor 與 admission 拒絕訊息共用；沒有對應提示時回空字串。
+// Antigravity 的 configuration_invalid 可能來自 agy 不是一般執行檔，或缺少專用登入目錄。
+func AvailabilityHint(runtimeID string, reason ProbeReason) string {
+	switch {
+	case reason == VersionUnverified:
+		return VerifyHint(runtimeID)
+	case runtimeID == "antigravity" && reason == ConfigurationInvalid:
+		return "antigravity needs agy to be a regular executable and a private login directory ~/.gemini/asura-agent (mode 0700, no symlinks in its path); log in as shown in docs/guides/runtimes.md#antigravity"
+	}
+	return ""
 }
 func (e *InventoryAdmissionError) Unwrap() error { return e.Cause }
 func (c *ExecutionContract) validateInventory(mode, id string) error {

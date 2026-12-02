@@ -82,6 +82,7 @@ func (a *Adapter) Run(ctx context.Context, req *backend.ExecutionRequest) (*back
 	cfg.Version = "pi/" + record.Version
 	cfg.Home = a.home
 	cfg.ProfileDir = filepath.Join(a.home, ".pi", "asura-agent")
+	cfg.ProfileEnv = "PI_CODING_AGENT_DIR"
 	cfg.Program = []string{a.node, a.cli}
 	cfg.ReadOnlyPaths = []string{a.node, a.packageDir()}
 	cfg.PinnedFiles = []clisandbox.PinnedFile{{Path: a.node, SHA256: nodeHash}}
