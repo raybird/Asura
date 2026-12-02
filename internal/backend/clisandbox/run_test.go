@@ -129,8 +129,11 @@ func TestProfileHomeMount(t *testing.T) {
 	if strings.HasPrefix(cache, "/tmp/") || strings.HasPrefix(cache, "/var/tmp/") {
 		t.Skipf("cache %s is masked by the /tmp tmpfs; HOME masking cannot be observed", cache)
 	}
+	// 主機 /run/user 沒有項目時驗不到它的遮蔽，只略過這一項斷言，其餘照跑。
+	runUserCheck := `test -z "$(ls -A /run/user)"`
 	if entries, err := os.ReadDir("/run/user"); err != nil || len(entries) == 0 {
-		t.Skip("host has no /run/user entries; /run/user masking cannot be observed")
+		t.Log("host has no /run/user entries; skipping the /run/user masking assertion")
+		runUserCheck = "true"
 	}
 	home, err := os.MkdirTemp(cache, "asura-clisandbox-")
 	if err != nil {
@@ -153,7 +156,7 @@ func TestProfileHomeMount(t *testing.T) {
 			return []string{"-ec", `test "$HOME" = "` + profile + `"
 test -z "$PI_CODING_AGENT_DIR"
 test ! -e "` + filepath.Join(original, "token") + `"
-test -z "$(ls -A /run/user)"
+` + runUserCheck + `
 test "$(cat "$HOME/.gemini/antigravity-cli/token")" = fixture
 printf updated > "$HOME/.gemini/antigravity-cli/token"`}
 		},
@@ -208,6 +211,7 @@ func TestCheckProfileDir(t *testing.T) {
 		"symlink":        {link, errProfileMissing},
 		"symlink parent": {filepath.Join(link, "nested"), errProfileMissing},
 		"shared":         {mk("shared", 0755), errProfileShared},
+		"group":          {mk("group", 0750), errProfileShared},
 		"private":        {private, nil},
 		"read-only":      {mk("readonly", 0500), nil},
 	} {

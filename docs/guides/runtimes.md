@@ -31,7 +31,7 @@ AGY_DIR="$(dirname "$(readlink -f "$(command -v agy)")")"
 bwrap --dev-bind / / --ro-bind "$AGY_DIR" "$AGY_DIR" --tmpfs /run/user -- env -u DBUS_SESSION_BUS_ADDRESS HOME="$HOME/.gemini/asura-agent" agy -p "Reply OK"
 ```
 
-依提示在瀏覽器授權後貼回授權碼。登入時必須遮住 `/run/user`：只拿掉 `DBUS_SESSION_BUS_ADDRESS` 時，agy 仍會經 `/run/user/<uid>/bus` 找到 keyring，改寫原本的登入。`--ro-bind "$AGY_DIR"` 讓 agy 的安裝目錄唯讀：agy 啟動時會在背景自我更新，安裝目錄可寫時會換掉執行檔，Antigravity 隨即判為 `version_unverified`（2026-12-02 實測）。要升級 agy 時另外執行 `agy update`，再執行 `asura runtime verify antigravity`。
+依提示在瀏覽器授權後貼回授權碼。登入時必須遮住 `/run/user`：只拿掉 `DBUS_SESSION_BUS_ADDRESS` 時，agy 仍會經 `/run/user/<uid>/bus` 找到 keyring，改寫原本的登入。`--ro-bind "$AGY_DIR"` 讓 agy 的安裝目錄唯讀：agy 啟動時會在背景自我更新，安裝目錄可寫時會換掉執行檔，Antigravity 隨即判為 `version_unverified`（2026-12-02 實測）。要升級 agy 時另外執行 `agy update`，再執行 `asura runtime verify antigravity`。以上以一般檔案安裝的 agy（`~/.local/bin/agy`）實測；以 symlink 安裝時，`AGY_DIR` 是解析後實體檔所在的目錄，symlink 所在的目錄不在唯讀範圍內。
 
 Asura 只將專用目錄以可寫方式掛進沙箱並把 HOME 指向它，原本的 `~/.gemini/antigravity-cli` 仍被遮蔽。任務內執行的程式能讀寫專用目錄及其中的登入檔，因此只應用於信任的任務。
 

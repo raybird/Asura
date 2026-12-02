@@ -227,3 +227,22 @@ func TestInventoryLegacyContracts(t *testing.T) {
 		t.Fatal("capability-v1 compatibility", err)
 	}
 }
+
+// 2026-12-02：不可用提示只給有對應處理方式的原因；Antigravity 專用目錄提示不可套到其他 runtime。
+func TestAvailabilityHint(t *testing.T) {
+	for _, c := range []struct {
+		id     string
+		reason ProbeReason
+		want   string
+	}{
+		{"codex", VersionUnverified, "asura runtime verify codex"},
+		{"antigravity", ConfigurationInvalid, "~/.gemini/asura-agent"},
+		{"opencode", ConfigurationInvalid, ""},
+		{"antigravity", DependencyNotFound, ""},
+	} {
+		got := AvailabilityHint(c.id, c.reason)
+		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
+			t.Errorf("AvailabilityHint(%s, %s) = %q, want %q", c.id, c.reason, got, c.want)
+		}
+	}
+}
