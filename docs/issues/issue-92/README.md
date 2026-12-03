@@ -59,12 +59,13 @@
    - 相依：步驟 1、TBD-1
    - 完成判準：兩個 workflow 的 runs-on 符合使用者決定
    - 完成證據：`grep -n 'runs-on'` 輸出 `ci.yml:17: runs-on: ubuntu-26.04`、`release.yml:23: runs-on: ubuntu-26.04`；release.yml 未另行觸發，在 26.04 可用的依據是 v1.3.0 的 Release run 47068557739（同映像）成功
-3. 📝 **AC-2：分支 CI 全綠且沒有因 bwrap 跳過** — 驗證方式：AC-2 的檢查方式，先做對照組（本機 PATH 不含 bwrap 時跑 bwrap 相依測試，確認出現 `bwrap unavailable` 跳過）
+3. ✅ **AC-2：分支 CI 全綠且沒有因 bwrap 跳過** — 驗證方式：AC-2 的檢查方式，先做對照組（本機 PATH 不含 bwrap 時跑 bwrap 相依測試，確認出現 `bwrap unavailable` 跳過）
    - 產出：對照組命令與輸出、CI run 編號、各步驟結論、`--- SKIP` 原因清單，寫入 evidence
    - 相依：步驟 2
    - 完成判準：AC-2 檢查方式全部成立
-4. ⏳ **AC-3：v1.3.0 測試紀錄** — 驗證方式：AC-3 的檢查方式
-   - 完成證據：本機部分 2026-12-03 完成，見 [evidence/local-regression.md](evidence/local-regression.md)（vet、build 通過，race 測試 exit 0，29 個跳過已列原因）；CI 部分待步驟 3
+   - 完成證據：對照組（PATH 不含 bwrap 時 `go test` 仍 ok、出現 `bwrap unavailable` SKIP）與 run 47112520303（`170eb45`）全部步驟 success、0 FAIL、28 個 SKIP 無 bwrap 原因，見 [evidence/ci-verification.md](evidence/ci-verification.md)「AC-2」
+4. ✅ **AC-3：v1.3.0 測試紀錄** — 驗證方式：AC-3 的檢查方式
+   - 完成證據：本機部分 2026-12-03 完成，見 [evidence/local-regression.md](evidence/local-regression.md)（vet、build 通過，race 測試 exit 0，29 個跳過已列原因）；CI 部分為 run 47112520303，被測程式與 `4b29676` 相同，見 [evidence/ci-verification.md](evidence/ci-verification.md)「AC-3」
    - 相依：步驟 3
    - 完成判準：本機與 CI 兩份紀錄都在，被測程式與 v1.3.0 相同
 5. ✅ **常青文件同步** — 驗證方式：`grep -n 'AppArmor' docs/agents/project.md` 與 `grep -n 'bubblewrap' docs/development.md` 的敘述與最終 ci.yml 做法一致
@@ -87,4 +88,4 @@
 **建立日期**: 2026-12-03  
 **分級**: Small — 只改 workflow 與兩處文件敘述  
 **風險**: Medium\
-**狀態**: 待實作
+**狀態**: 待審查

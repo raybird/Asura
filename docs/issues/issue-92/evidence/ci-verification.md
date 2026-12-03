@@ -33,3 +33,31 @@ run 47078867588，被測提交 `608a8cd`（issue 分支 push）。紅燈基線�
 同一個 run 的其餘步驟：Vet、Test with Race Detector、Lifecycle performance probe、Web memory UI probe 為 success；Web Git memory browser probe 失敗（`Playwright does not support chromium on ubuntu26.04-x64`，Playwright 1.50.1），Build CLI 因此 skipped。AC-2 尚未成立。
 
 Test with Race Detector：1109 個 `--- PASS`（含子測試）、0 個 FAIL、28 個 SKIP；SKIP 原因為 codex 不在 PATH（7）、沒有模型憑證（4）、需要 ASURA_VERIFY_LIVE=1（13）、live OAuth opt-in（2）、opt-in 探測（2），沒有以 bwrap 為原因的跳過。log 中的 `runtime_verify_test.go:153: bwrap unavailable:` 是 `expectRejected("bwrap unavailable", …)` 這個負向子案例的標籤，不是跳過。
+
+## AC-2：issue 分支 CI 全綠（2026-12-03）
+
+run 47112520303，被測提交 `170eb45`（issue 分支 push，含 Playwright 1.65.1 與兩個 workflow 明寫 ubuntu-26.04）。中間的 run 47112303056（`023fb20`）被 concurrency 取消，沒有結果。
+
+- Set up job：Runner Image ubuntu-26.04，Version 20261129.15.1（比 AC-1 的 run 新一版映像）
+- 步驟結論：Install bubblewrap and verify namespaces、Vet、Test with Race Detector、Lifecycle performance probe、Web memory UI probe、Web Git memory browser probe、Build CLI 全部 success，沒有 skipped
+- Web Git memory browser probe：`PASS real Chromium: text rendering, edited approval, discard confirmation, Partial, generation/abort, same-scope detail race, …`
+- Test with Race Detector：1109 個 `--- PASS`（含子測試）、0 個 FAIL、28 個 SKIP
+
+```bash
+gh run view 47112520303 --json jobs --jq '.jobs[].steps[] | "\(.name)\t\(.conclusion)"'
+gh run view 47112520303 --log   # 取 Test with Race Detector 的 --- SKIP 前兩行原因
+```
+
+| SKIP 原因 | 數量 |
+|---|---|
+| codex 不在 PATH（adapter_probe_test、adapter_test、probe_context_test） | 7 |
+| 沒有模型憑證（TestINT001、TestINT007、TestINT001Unit、ThreeFace Hostile） | 4 |
+| 需要 ASURA_VERIFY_LIVE=1 | 13 |
+| live OAuth opt-in | 2 |
+| opt-in 探測（SQLite 10k／100k、UFL probe） | 2 |
+
+以 bwrap 為原因的 SKIP：0。判準對照組見本檔第一節。
+
+## AC-3：CI 對 v1.3.0 程式的結果
+
+`git diff --stat 4b29676 170eb45 -- ':!docs' ':!.github'` 無輸出：run 47112520303 的被測程式與 v1.3.0 相同，差異只有文件與 workflow。v1.3.0 程式在 CI（ubuntu-26.04）的結果即上節，本機結果見 [local-regression.md](local-regression.md)。
