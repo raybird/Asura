@@ -61,3 +61,27 @@ gh run view 47112520303 --log   # 取 Test with Race Detector 的 --- SKIP 前�
 ## AC-3：CI 對 v1.3.0 程式的結果
 
 `git diff --stat 4b29676 170eb45 -- ':!docs' ':!.github'` 無輸出：run 47112520303 的被測程式與 v1.3.0 相同，差異只有文件與 workflow。v1.3.0 程式在 CI（ubuntu-26.04）的結果即上節，本機結果見 [local-regression.md](local-regression.md)。
+
+## AC-4：合併後 main 的 push run（2026-12-03）
+
+PR #95 於 2026-12-03 squash 合併為 `ca2ce89`。main 的第一個 push run 為 47122710325（被測提交 `ca2ce89`），Runner Image ubuntu-26.04，Version 20261122.9.1。
+
+- 步驟結論：Install bubblewrap and verify namespaces、Vet、Test with Race Detector、Lifecycle performance probe、Web memory UI probe、Web Git memory browser probe、Build CLI 全部 success；瀏覽器探測印出 `PASS real Chromium`
+- Test with Race Detector：1108 個 `--- PASS`（含子測試，頂層 732）、0 個 FAIL、29 個 SKIP
+
+依 TBD-4，分類全部 SKIP 原因，並另外搜尋不含 bwrap 字樣的兩種略過訊息：
+
+| SKIP 原因 | 數量 |
+|---|---|
+| codex 不在 PATH | 7 |
+| 沒有模型憑證（TestINT001、TestINT007、TestINT001Unit、ThreeFace Hostile） | 4 |
+| live opencode run failed (credential/network missing)：TestOpenCodeProbe_Live 執行 15.52 秒後被 kill | 1 |
+| 需要 ASURA_VERIFY_LIVE=1 | 13 |
+| live OAuth opt-in | 2 |
+| opt-in 探測（SQLite 10k／100k、UFL probe） | 2 |
+
+- 以 bwrap 為原因的 SKIP：0
+- `namespace unavailable`：0 次
+- `bwrap cannot create a PID namespace here`（process_tree_test.go:67 的 t.Log 略過）：0 次
+
+比分支 run 47112520303 多出的一個 SKIP 是 TestOpenCodeProbe_Live。它在沒有憑證時直接執行 opencode，逾時就以 credential/network 為由跳過，與 bwrap 無關：分支的 run 47078867588、47112520303 在時限內結束而 PASS，上次 24.04 綠燈的 run 41752255372 同樣以這個原因 SKIP（15.53 秒）。
