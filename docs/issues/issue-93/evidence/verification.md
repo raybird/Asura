@@ -115,7 +115,7 @@ EXIT=1
 
 ### (d) 沙箱內的 data／state 位置
 
-2.x 的命令經 `opencode-pty daemon --runtime-dir ~/.local/state/opencode/pty` 執行，pty 執行檔在 `~/.cache/opencode/bin/opencode-pty/…`。前者在 #75 可寫掛入的 state 目錄內，後者在 HOME overlay 內（已存在，唯讀讀取即可）。實際沙箱行為以步驟 3 之後的 workspace-boundary 與 cancellation 探針確認。
+2.x 的命令經 `opencode-pty daemon --runtime-dir ~/.local/state/opencode/pty` 執行，pty 執行檔在 `~/.cache/opencode/bin/opencode-pty/…`。前者在 #75 可寫掛入的 state 目錄內，後者在 HOME overlay 內（已存在，唯讀讀取即可）。步驟 6 補充：runtime-dir 下每個 daemon 一個子目錄，放 `service.json`（pid、socket 路徑、token）與 `service.lock`；socket 本身在 `/tmp/opencode-pty-1000/`。實際沙箱行為以步驟 3 之後的 workspace-boundary 與 cancellation 探針確認。
 
 ### (e) 權限環境變數
 
@@ -136,4 +136,206 @@ Asura 以 `OPENCODE_PERMISSION` 注入權限政策、以 `OPENCODE_PURE` 停用�
 | `--pure` 已移除、`OPENCODE_PURE` 疑似無效 | 步驟 3 不傳 `--pure`；外掛載入對唯讀角色的影響由 read-only 探針判定，失敗時步驟 5 處理 |
 | 背景服務執行中時工具在沙箱外執行 | 步驟 3：一律 `--standalone`（SCN-004） |
 | `OPENCODE_PERMISSION` 無效、工具改名 `shell` | 步驟 5：依 read-only 探針結果調整唯讀角色的權限設定 |
-| 背景服務的 pty daemon socket 位在可寫掛入的 state 目錄 | 步驟 4（SCN-007）遮住 pty socket；HTTP API 另開 #94（README 待確認事項 TBD-1） |
+| 背景服務的 pty daemon 紀錄位在可寫掛入的 state 目錄 | 步驟 4（SCN-007）遮住 pty 目錄；HTTP API 另開 #94（README 待確認事項 TBD-1） |
+
+## 步驟 2：1.18.x 參數保護網（SCN-005）
+
+2026-12-03，`internal/backend/opencode/args_test.go`。假執行檔把收到的參數、cwd 與 `OPENCODE_*` 環境變數名稱寫到 workspace；期望值是修改前程式實際送出的字面值。
+
+- `TestOpenCode118ReadOnlyArgsUnchanged`：`run --format json --dir {ws} --pure --agent asura-readonly {prompt}`，環境變數名稱恰為 `OPENCODE_CONFIG_DIR`、`OPENCODE_DISABLE_AUTOUPDATE`、`OPENCODE_DISABLE_PROJECT_CONFIG`、`OPENCODE_PERMISSION`、`OPENCODE_PURE`。
+- `TestOpenCode118StrikerArgsUnchanged`（需要 bwrap）：bwrap 內 `run --format json --dir {ws} --auto {prompt}`，cwd 為 workspace；設定 `OPENCODE_DISABLE_AUTOUPDATE`、`OPENCODE_PERMISSION`，不設定 `OPENCODE_CONFIG_DIR`、`OPENCODE_PURE`、`OPENCODE_DISABLE_PROJECT_CONFIG`（寫入角色沿用使用者環境，只檢查 Asura 自己設定的名稱）。
+
+修改參數前（`a9fb474` 加上本測試）：
+
+```text
+$ go test -count=1 -run 'TestOpenCode118' -v ./internal/backend/opencode/
+--- PASS: TestOpenCode118ReadOnlyArgsUnchanged (0.01s)
+--- PASS: TestOpenCode118StrikerArgsUnchanged (0.03s)
+ok
+```
+
+步驟 3、4 修改後仍為綠燈（見下方步驟 3、4 的輸出）。保護網屬於 characterization test，紅燈不適用。
+
+## 步驟 3：2.x 執行參數（SCN-003、SCN-004）
+
+單元紅燈（`TestOpenCode2xReadOnlyArgs`、`TestOpenCode2xStrikerArgs`，假執行檔輸出 `opencode v2.4.4`）：
+
+```text
+$ go test -count=1 -run 'TestOpenCode2x(ReadOnly|Striker)Args' -v ./internal/backend/opencode/
+args_test.go:149: args = ["run" "--format" "json" "--dir" ".../ws" "--pure" "--agent" "asura-readonly" "the prompt"], want ["run" "--format" "json" "--standalone" "--agent" "asura-readonly" "the prompt"]
+args_test.go:152: cwd = [".../internal/backend/opencode"], want ".../ws"
+--- FAIL: TestOpenCode2xReadOnlyArgs (0.01s)
+args_test.go:166: args = ["run" "--format" "json" "--dir" ".../ws" "--auto" "the prompt"], want ["run" "--format" "json" "--standalone" "--auto" "the prompt"]
+--- FAIL: TestOpenCode2xStrikerArgs (0.03s)
+FAIL
+```
+
+實作：`resolveOpenCodeBinary`／`validateOpenCodeVersion` 一併回傳正規化後的版本；`Run` 以 `usesLegacyRunFlags`（主版本 0、1）選參數，2.x 不送 `--dir`、`--pure`，加 `--standalone`，並以 `cmd.Dir` 指定 workspace。
+
+```text
+$ go test -count=1 -run 'TestOpenCode' -v ./internal/backend/opencode/
+--- PASS: TestOpenCode118ReadOnlyArgsUnchanged (0.00s)
+--- PASS: TestOpenCode118StrikerArgsUnchanged (0.02s)
+--- PASS: TestOpenCode2xReadOnlyArgs (0.00s)
+--- PASS: TestOpenCode2xStrikerArgs (0.02s)
+（其餘 TestOpenCode* 皆 PASS，TestOpenCodeProbe_Live SKIP）
+ok
+```
+
+外迴圈：步驟 3 的 build 對 2.4.4 實跑 `asura runtime verify opencode`（2026-12-03T17:53:12+08:00）：
+
+```text
+output                        4.3s  PASS
+workspace-boundary            7.0s  PASS
+read-only                    10.2s  PASS
+cancellation                 28.5s  PASS
+verified opencode 2.4.4 (sha256 fcd03c18…); recorded in ~/.local/share/asura/runtime-verification.json
+```
+
+這份紀錄由尚未遮蔽 pty 的中間 build 產生，隨即以 `asura runtime verify --remove opencode 2.4.4` 移除，步驟 6 以最終 build 重新驗證。
+
+## 步驟 4：遮住 pty 目錄（SCN-007）
+
+單元紅燈：`TestStrikerSandbox_2xHidesHostPtySockets` 在主機 state 目錄的 `pty/host-session/s` 開一個 unix socket，2.x 假執行檔在沙箱內檢查它，另寫 state 目錄的檔案作為正向對照。
+
+```text
+$ go test -count=1 -run 'TestStrikerSandbox_2xHidesHostPtySockets' -v ./internal/backend/opencode/
+sandbox_test.go:356: sandbox exposes host pty sockets:
+    visible /home/kevin/.cache/asura-opencode-sandbox-1767965479/home/.local/state/opencode/pty/host-session/s
+--- FAIL: TestStrikerSandbox_2xHidesHostPtySockets (0.02s)
+```
+
+實作：`sandboxArgs` 新增 `hidePty`，2.x 在 `--bind state` 之後加 `--tmpfs {state}/pty`；1.x 不加。
+
+```text
+$ go test -count=1 -run 'TestStrikerSandbox|TestOpenCode' -v ./internal/backend/opencode/
+--- PASS: TestStrikerSandbox_OnlyWorkspaceAndOpenCodeDataReachHost (0.03s)
+--- PASS: TestStrikerSandbox_HidesHostRunSockets (0.02s)
+--- PASS: TestStrikerSandbox_CancelReapsCommandsDetachedBeforeCancel (0.19s)
+--- PASS: TestStrikerSandbox_FailsClosedWithoutBwrap (0.00s)
+--- PASS: TestStrikerSandbox_InventoryRequiresOverlayCapableBwrap (0.01s)
+--- PASS: TestStrikerSandbox_RejectsWorkspaceCoveringMaskedPaths (0.01s)
+--- PASS: TestStrikerSandbox_2xHidesHostPtySockets (0.02s)
+--- PASS: TestOpenCode118ReadOnlyArgsUnchanged (0.00s)
+--- PASS: TestOpenCode118StrikerArgsUnchanged (0.02s)
+--- PASS: TestOpenCode2xReadOnlyArgs (0.00s)
+--- PASS: TestOpenCode2xStrikerArgs (0.02s)
+ok
+```
+
+live 紅綠燈見步驟 6「SCN-004、SCN-007 live」。
+
+## 步驟 5：其他探針失敗點
+
+不適用：步驟 3 之後 4 項探針全部通過，沒有失敗項。
+
+- `OPENCODE_PERMISSION` 在 2.x 失效，唯讀邊界改由隔離設定檔的 `asura-readonly` agent 承擔：其權限是 `"*": "deny"` 加 read／glob／grep／list／lsp 白名單（`AsuraReadOnlyConfigJSON`），不依工具名稱，2.x 的 `shell` 也被擋。read-only 探針通過（nonce 正向對照成立）；拿掉 `--agent` 的失效對照組見步驟 7。
+- output 探針通過，`parser.go` 不需要調整。
+
+## 步驟 6：2.x 端到端（SCN-003、SCN-004、SCN-006、SCN-007）
+
+### SCN-006 清冊原因碼（有對照）
+
+```text
+$ asura-final runtime inventory --socket /nonexistent     # 最終 build，尚無 2.4.4 紀錄
+opencode registration=registered availability=unavailable version="" reason=version_unverified
+$ asura-head runtime inventory --socket /nonexistent      # 84b25b9 build
+opencode registration=registered availability=unavailable version="" reason=version_failed
+```
+
+### SCN-003 最終 build 的 verify
+
+```text
+$ asura-final runtime verify opencode                     # 2026-12-03T17:55:33+08:00，cwd /tmp
+Verifying opencode: probes run the model
+output                       25.1s  PASS
+workspace-boundary           10.2s  PASS
+read-only                    12.7s  PASS
+cancellation                 12.5s  PASS
+verified opencode 2.4.4 (sha256 fcd03c183ab007679b84b4d0ade27cc8d71c009db5a1f5f306c87b2380c0bb40); recorded in /home/kevin/.local/share/asura/runtime-verification.json
+EXIT=0
+$ asura-final runtime verify --list | grep opencode
+opencode version="1.18.23" sha256=any built-in
+opencode version="2.4.4" sha256=fcd03c18… verified_at=2026-12-03T09:56:34Z asura_version=dev
+$ asura-final runtime inventory --socket /nonexistent | grep opencode
+opencode registration=registered availability=available version="2.4.4" reason=none
+```
+
+`opencode service status` 在 verify 前後都是 `stopped`。判準本身的失效對照：步驟 1 (a) 同一指令在參數錯誤時 4 項全部 FAIL、不寫紀錄；探針對沙箱降級的對照組見步驟 7。
+
+### SCN-004、SCN-007 live
+
+先 `opencode service start`（PID 3565517 `serve --service`，`status` 為 `http://127.0.0.1:49374`），主機 `~/.local/state/opencode/pty` 有子目錄 `b8abb3fe-…`。以 `asura run --backend auto --workspace ~/.cache/asura-93-live-ws` 送出同一個 prompt，請模型執行 `ps -o pid=,args= -p $PPID; ps -o pid=,args= -p $(ps -o ppid= -p $PPID); ls -a ~/.local/state/opencode/pty`：
+
+| build | 選到的 runtime | 父行程鏈（沙箱 PID namespace） | 沙箱內的 pty 目錄 |
+|------|----------------|-------------------------------|------------------|
+| 最終 build | opencode 2.4.4（auto） | 44 `opencode-pty daemon` → 13 `opencode.exe serve --stdio --port 0` | `.`、`..`、`41d65497-…`（只有自己的） |
+| 對照：步驟 3 build（未遮蔽 pty） | opencode 2.4.4（auto） | 45 `opencode-pty daemon` → 12 `opencode.exe serve --stdio --port 0` | `.`、`..`、`4fd25027-…`、`b8abb3fe-…`（看得到主機的） |
+
+- SCN-004：兩次的命令都在私有 server（`--standalone`）底下執行，不在背景服務 3565517 底下；服務的 `status` 前後都是 `http://127.0.0.1:49374`，`pgrep` 只剩原本的服務行程，沒有殘留的 OpenCode 或模型命令。步驟 1 (b) 的對照組證明不加 `--standalone` 時父行程會是背景服務。
+- SCN-007：對照組看得到主機的 `b8abb3fe-…`，最終 build 看不到；最終 build 執行後主機 pty 目錄沒有多出 `41d65497-…`。
+- 主機上的 `b8abb3fe-…` 經查是步驟 3 那次 verify 時沙箱內的 pty daemon 寫回主機的殘留（`service.json` 的 pid 是 48，socket 在當時沙箱的 `/tmp`），不是背景服務的；它顯示的正是遮蔽前的問題。實測後 `opencode service stop`（`status` 為 `stopped`），並刪除這個殘留目錄。
+
+`asura run` 預設的 `--backend opencode` 在 direct 模式走本機 shell runner（`cmd/asura/run.go`，把 prompt 交給 `sh -c`），第一次嘗試因此沒有呼叫模型；改用 `--backend auto` 才經過 OpenCode adapter。這是既有行為，與本 issue 無關。
+
+## 步驟 7：回歸（SCN-005）
+
+### 本機最小回歸
+
+2026-12-03T17:58:55+08:00，`9ffaab7` 加上步驟 2–4 的未提交修改（之後只改了註解與文件，2026-12-03 另以 `go vet ./...`、`go test -count=1 -race ./internal/backend/... ./cmd/asura/`、`go build ./cmd/asura` 複查，全綠）：
+
+```text
+go vet ./...                       VET_OK
+go test -count=1 -race -v ./...    TEST_EXIT=0（1118 個 PASS）
+go build ./cmd/asura               BUILD_OK
+```
+
+被跳過的測試（29 個，依 project.md gate 不計為通過）：
+
+| 測試 | 原因 |
+|------|------|
+| `TestVerifyLive_OpenCode`、`TestVerifyLive_OpenCodeControls`、`TestVerifyLive_OpenCodeSandboxControl`，以及 Codex／OMP／Antigravity 的 `TestVerifyLive_*` | 未設 `ASURA_VERIFY_LIVE=1`；OpenCode 三項另以下方 live 執行 |
+| `TestAdapter_Run_Live`（`TestINT001Unit` 的子項）、`TestOpenCodeProbe_Live`、`TestINT001`、`TestINT007`、`TestDaemon_ThreeFace_HostileWorkspaceConfig_CannotEscapeReadOnly` | PATH 上是 2.4.4，找不到內建 1.18.23；另以下方 1.18.23 live 執行 |
+| Codex 的 `TestCodexProbe_*`、`TestUtility*` | 安裝的 codex 是 0.173.0，不是內建 0.155.0；本 issue 未改 Codex |
+| OMP、Antigravity 的 `TestLiveAdapter` 等 | live OAuth 需 opt-in；本 issue 未改這兩個 runtime |
+
+### 2.4.4 live 與失效對照組
+
+2026-12-03T18:04:02+08:00，`ASURA_VERIFY_LIVE=1 go test -count=1 -run 'TestVerifyLive_OpenCode' -v ./internal/backend/opencode/`（PATH 上 `opencode v2.4.4`）：
+
+```text
+--- PASS: TestVerifyLive_OpenCode (38.23s)
+--- PASS: TestVerifyLive_OpenCodeControls (17.46s)        # shim 拿掉 --agent、權限全開：read-only 探針回報 security violation
+--- PASS: TestVerifyLive_OpenCodeSandboxControl (13.08s)  # 可寫掛入 probe 根目錄的 bwrap：workspace-boundary 回報 security violation
+ok  	asura/internal/backend/opencode	68.776s
+```
+
+兩個對照組證明 read-only 與 workspace-boundary 探針在 2.x 上抓得到降級，步驟 3、6 的 PASS 不是判準失效造成的。
+
+### 1.18.23 live
+
+把 `opencode-ai@1.18.23` 裝在 `~/.cache/asura-93-oc118`（不是 Asura 會自動找的 `~/.cache/asura-probe-issue-2`），放在 PATH 最前面，2026-12-03T18:06:09+08:00：
+
+```text
+$ PATH=~/.cache/asura-93-oc118/node_modules/.bin:$PATH ASURA_VERIFY_LIVE=1 go test -count=1 \
+    -run 'TestAdapter_Run_Live|TestOpenCodeProbe_Live|TestVerifyLive_OpenCode$|TestDaemon_ThreeFace_HostileWorkspaceConfig_CannotEscapeReadOnly|TestINT001|TestINT007' \
+    -v ./internal/backend/opencode/ ./internal/daemon/ ./tests/integration/
+--- FAIL: TestINT001Unit (0.94s)
+    adapter_test.go:42: adapter.Run unexpected error: backend opencode failed (unsupported_capability): workspace overlaps HOME or a masked directory
+--- PASS: TestOpenCodeProbe_Live (6.49s)
+--- SKIP: TestVerifyLive_OpenCode (0.89s)     # 1.18.23 是內建身分，不執行探針
+--- PASS: TestDaemon_ThreeFace_HostileWorkspaceConfig_CannotEscapeReadOnly (19.25s)
+--- PASS: TestINT001 (10.25s)
+--- PASS: TestINT007 (18.50s)
+```
+
+`TestINT001Unit` 的失敗與本 issue 無關：它以寫死的 `/tmp` 當寫入角色的 workspace，#75 起涵蓋遮蔽目錄的 workspace 一律以 unsupported 拒絕。以 `84b25b9`（本 issue 修改前）的原始碼在同一環境執行，得到相同失敗：
+
+```text
+## baseline 84b25b9（1.18.23 裝在 /tmp 底下的 scratch 目錄）
+--- FAIL: TestINT001Unit    adapter_test.go:42: ... workspace overlaps HOME or a masked directory
+--- FAIL: TestINT001        int_test.go:74: ... bwrap: execvp {scratch}/oc118/node_modules/.bin/opencode: No such file or directory
+--- FAIL: TestINT007        int_test.go:122: ... bwrap: execvp {scratch}/oc118/node_modules/.bin/opencode: No such file or directory
+```
+
+第一次在分支上把 1.18.23 裝在 `/tmp` 底下時也是這三個失敗：沙箱以 tmpfs 蓋住 `/tmp`，只唯讀掛回解析後的執行檔，PATH 上的 `.bin/opencode` symlink 在沙箱內不存在。改裝到 `~/.cache` 後 INT001、INT007 通過。兩者都是 #75 起的既有行為，本 issue 不修改。

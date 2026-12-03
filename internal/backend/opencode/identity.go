@@ -40,7 +40,7 @@ func admitOpenCode(version, bin, expected, recordsPath string) error {
 func (a *Adapter) VerificationSpec(ctx context.Context) (verification.Spec, error) {
 	bin := a.cfg.BinaryPath
 	if bin == "" {
-		path, err := resolveOpenCodeBinary(ctx, "", a.cfg.ExpectedVersion, "")
+		path, _, err := resolveOpenCodeBinary(ctx, "", a.cfg.ExpectedVersion, "")
 		if err != nil {
 			if path, err = exec.LookPath("opencode"); err != nil {
 				return verification.Spec{}, ErrNoBinary

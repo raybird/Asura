@@ -18,9 +18,11 @@ import (
 // --new-session 讓沙箱內的命令沒有控制終端，無法以 TIOCSTI 注入按鍵（審查 S4）。
 // --die-with-parent 放在掛載參數之後，與 clisandbox 相同；失效對照組（verification.BwrapControl）在它前面插入可寫的 bind。
 // errWorkspaceCoversMask：workspace 等於或包含 HOME 與遮蔽目錄時，workspace 的可寫掛載會蓋掉它們（Q8）。
+// hidePty 2026-12-03：issue-93 SCN-007，2.x 的 pty daemon 把 service.json（socket 路徑與 token）放在 state 目錄的 pty 底下；
+// 以 tmpfs 遮住，沙箱內看不到主機背景服務的紀錄，沙箱內 daemon 的紀錄也不會寫回主機。
 var errWorkspaceCoversMask = errors.New("workspace overlaps HOME or a masked directory")
 
-func sandboxArgs(env []string, workspace, bin string) ([]string, error) {
+func sandboxArgs(env []string, workspace, bin string, hidePty bool) ([]string, error) {
 	home := envValue(env, "HOME")
 	if home == "" {
 		return nil, errors.New("HOME is not set")
@@ -56,7 +58,11 @@ func sandboxArgs(env []string, workspace, bin string) ([]string, error) {
 	if resolv, err := filepath.EvalSymlinks("/etc/resolv.conf"); err == nil && strings.HasPrefix(resolv, "/run/") {
 		args = append(args, "--ro-bind", resolv, resolv)
 	}
-	args = append(args, "--overlay-src", home, "--tmp-overlay", home, "--bind", data, data, "--bind", state, state, "--ro-bind", bin, bin, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--")
+	args = append(args, "--overlay-src", home, "--tmp-overlay", home, "--bind", data, data, "--bind", state, state)
+	if hidePty {
+		args = append(args, "--tmpfs", filepath.Join(state, "pty"))
+	}
+	args = append(args, "--ro-bind", bin, bin, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--")
 	return args, nil
 }
 

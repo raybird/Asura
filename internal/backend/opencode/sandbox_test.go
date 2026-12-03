@@ -3,6 +3,7 @@ package opencode
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -315,5 +316,49 @@ func linkBwrap(t *testing.T, dir string) {
 	}
 	if err := os.Symlink(path, filepath.Join(dir, "bwrap")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// 2026-12-03：issue-93 SCN-007，2.x 的 pty daemon 把紀錄放在 state 目錄的 pty 底下（實際是 service.json，這裡放 socket 也涵蓋）；
+// 2.x 寫入角色的沙箱看不到主機 pty 目錄的內容，state 目錄其他部分照常寫回主機。
+func TestStrikerSandbox_2xHidesHostPtySockets(t *testing.T) {
+	requireBwrap(t)
+	root, home := sandboxRoot(t)
+	state := filepath.Join(home, ".local", "state", "opencode")
+	ptyDir := filepath.Join(state, "pty", "host-session")
+	if err := os.MkdirAll(ptyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(ptyDir, "s")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	report := filepath.Join(root, "ws", "report.txt")
+	sentinel := filepath.Join(root, "ws", "checked")
+	stateWrite := filepath.Join(state, "state-2x.txt")
+	script := fmt.Sprintf("[ -e %q ] && echo 'visible %s' >> %q\necho x > %q\necho ok > %q\n", sock, sock, report, stateWrite, sentinel)
+	bin := filepath.Join(root, "bin", "opencode")
+	content := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'opencode v2.4.4'; exit 0; fi\n" + script +
+		"echo '{\"type\":\"text\",\"timestamp\":1,\"sessionID\":\"ses_sandbox\",\"part\":{\"type\":\"text\",\"text\":\"ok\"}}'\n"
+	if err := os.WriteFile(bin, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	adapter := NewAdapter(AdapterConfig{BinaryPath: bin, ExpectedVersion: "2.4.4", Role: RoleStriker})
+	if _, err := adapter.Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: filepath.Join(root, "ws"), Prompt: "p"}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("checks did not run in the workspace: %v", err)
+	}
+	if data, err := os.ReadFile(report); err == nil {
+		t.Errorf("sandbox exposes host pty sockets:\n%s", data)
+	}
+	if _, err := os.Stat(stateWrite); err != nil {
+		t.Errorf("state directory no longer reaches host: %v", err)
+	}
+	if _, err := os.Stat(sock); err != nil {
+		t.Errorf("host pty socket was removed: %v", err)
 	}
 }

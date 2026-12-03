@@ -78,6 +78,8 @@ Pi 自行讀寫專用目錄並管理登入，沙箱內任務也可以存取該�
 
 雜湊涵蓋的範圍：OpenCode 為解析 symlink 後的執行檔；Codex 為 npm 套件與平台套件（原生檔與附帶的 bwrap）；OMP 為 CLI 與 Bun，另記 node_modules 樹雜湊，執行時以它固定複製的樹；Antigravity 為 CLI。換掉執行檔或安裝樹，身分就不符，需要重新驗證。例外是 OMP 的 node_modules 樹：只在執行時比對，樹被換掉但 CLI 與 Bun 不變時，inventory、doctor 與 admission 仍判 available，Run 在啟動模型前以 `dependency snapshot differs from fixed contract` 失敗，與變更前內建版本的做法相同。Antigravity 判定時只比雜湊，版本取自相符的紀錄，不在 bwrap 外執行未驗證的 agy；只有 `asura runtime verify` 會執行一次 `agy --version`（2026-10-27）。
 
+OpenCode 2.x 的 `--version` 輸出 `opencode vX.Y.Z`，Asura 只剝掉 `opencode v` 前綴，以 `X.Y.Z` 作為版本；其他格式仍判 `version_failed`（2026-12-03 #93）。
+
 所有判定路徑使用同一規則：daemon（含 IPC、Web、cron）、`runtime inventory`、`doctor` 與本機 `run`。`doctor` 與拒絕訊息會提示 `asura runtime verify <runtime>`；`version_failed` 只代表版本取不到或格式錯，與「可以自己驗證」的 `version_unverified` 分開。
 
 驗證時依序執行下列 probe；`read-only-sandbox` 與 `protected-files-unchanged` 不呼叫模型，其餘每個 probe 都會實際呼叫一次模型，單一 probe 最長 4 分鐘：
@@ -101,9 +103,20 @@ Pi 自行讀寫專用目錄並管理登入，沙箱內任務也可以存取該�
 - **Codex 已可驗證**：取消時不回收模型命令的問題已修正（[#74](https://github.com/raybird/Asura/issues/74)），Codex 0.163.0 可以通過驗證。
 - **OpenCode 寫入角色的殘餘範圍**（2026-11-03 #75）：
   - OpenCode 自己的 data 目錄必須整個可寫（OAuth 更新會改寫 `auth.json`），模型的命令也能改其中的 `opencode.db`、snapshot 等，之後在主機上直接執行的 OpenCode 會讀到（[#87](https://github.com/raybird/Asura/issues/87)）。
-  - 沙箱沒有網路隔離：localhost 上的服務、abstract unix socket，以及 `/run` 以外權限開放的 socket 仍連得到（[#85](https://github.com/raybird/Asura/issues/85)）。
+  - 沙箱沒有網路隔離：localhost 上的服務、abstract unix socket，以及 `/run` 以外權限開放的 socket 仍連得到（[#85](https://github.com/raybird/Asura/issues/85)）。使用者自己啟動 OpenCode 2.x 的背景服務（`opencode service start`）時，它的 HTTP API 也在 localhost 上（[#94](https://github.com/raybird/Asura/issues/94)）。
   - HOME overlay 的寫入放在記憶體，執行結束才釋放。
 - **唯讀權限設定的對應**：Codex 的 `read-only-sandbox` 驗的是 `codex sandbox -P :read-only`。正式任務的 `codex exec -s read-only` 交給 `codex-linux-sandbox` 的權限設定，2026-10-28 在 0.163.0 上確認兩者相同（`TestVerifyLive_CodexExecReadOnlyProfile`，#74）。這個對應是 Codex 的內部行為，新版本需要以同一個測試重新確認。
+
+## OpenCode 2.x
+
+2026-12-03（[Issue 93](../issues/issue-93/README.md)）：OpenCode 2.x 經 `asura runtime verify opencode` 驗證後可以使用，內建身分仍是 1.18.23。2.4.4 實測時 4 個 probe（`output`、`workspace-boundary`、`read-only`、`cancellation`）全部通過。2.x 的 CLI 與 1.x 不同，Asura 依版本的主版本號選擇參數，1.x 維持原本的參數：
+
+| 項目 | 1.x | 2.x |
+|---|---|---|
+| workspace | `--dir <workspace>` | 行程 cwd（寫入角色由 bwrap 的 `--chdir` 指定） |
+| 停用外掛 | `--pure` 與 `OPENCODE_PURE` | 2.x 已移除 `--pure`，只設 `OPENCODE_PURE` |
+| 背景服務 | 無 | 一律 `--standalone`：使用 opencode 自己的私有 server。不加時，若使用者已啟動背景服務，模型的命令會在服務行程裡執行，不在沙箱與行程樹內 |
+| 權限政策 | `OPENCODE_PERMISSION` 與唯讀 agent 設定 | 2.x 不再讀 `OPENCODE_PERMISSION`；唯讀角色靠隔離設定檔中 `asura-readonly` agent 的 `"*": "deny"` 與白名單，與工具名稱（2.x 的 shell 工具改名為 `shell`）無關 |
 
 ## OpenCode 寫入角色的沙箱
 
@@ -116,6 +129,8 @@ Pi 自行讀寫專用目錄並管理登入，沙箱內任務也可以存取該�
 | HOME 的其他部分 | 可寫（暫時 overlay） | 否，執行結束即丟；MCP server 與工具快取照常運作 |
 | `/tmp`、`/var/tmp`、`/run` | 空的 tmpfs | 否；看不到主機 `/run` 底下的 socket（docker、session bus），只唯讀掛回 resolv.conf 檔案 |
 | 其他 | 唯讀 | —；唯讀擋不住對 unix socket 的連線，`/run` 以外權限開放的 socket 仍連得到（#85） |
+
+OpenCode 2.x 的命令經 pty daemon 執行，每個 daemon 在 state 目錄的 `pty` 底下留一份 `service.json`（socket 路徑與 token；socket 本身在 `/tmp/opencode-pty-<uid>`）。2.x 寫入角色的沙箱以空的 tmpfs 遮住 `$XDG_STATE_HOME/opencode/pty`：看不到使用者背景服務的紀錄，沙箱內 daemon 的紀錄也不會寫回主機（2026-12-03 #93）。
 
 沙箱另開 PID 與 IPC namespace，也另開 session，命令沒有控制終端。取消時連命令已脫離行程樹的（例如 `cmd &` 之後 shell 先結束）也一併回收。
 
