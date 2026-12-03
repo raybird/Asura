@@ -114,7 +114,7 @@ OpenCode 2.x 的 `--version` 輸出 `opencode vX.Y.Z`，Asura 只剝掉 `opencod
 | 項目 | 1.x | 2.x |
 |---|---|---|
 | workspace | `--dir <workspace>` | 行程 cwd（寫入角色由 bwrap 的 `--chdir` 指定） |
-| 停用外掛 | `--pure` 與 `OPENCODE_PURE` | 2.x 已移除 `--pure`，只設 `OPENCODE_PURE` |
+| 停用外掛與專案設定 | `--pure` 與 `OPENCODE_PURE`；唯讀角色另設 `OPENCODE_DISABLE_PROJECT_CONFIG` | 2.x 已移除 `--pure`，`OPENCODE_PURE` 仍會設定但 2.4.4 不認得它。唯讀角色靠兩道防線：隔離的 HOME／XDG 不載入使用者的全域設定與外掛，`OPENCODE_DISABLE_PROJECT_CONFIG` 不載入 workspace 的 `.opencode` 設定與外掛 |
 | 背景服務 | 無 | 一律 `--standalone`：使用 opencode 自己的私有 server。不加時，若使用者已啟動背景服務，模型的命令會在服務行程裡執行，不在沙箱與行程樹內 |
 | 權限政策 | `OPENCODE_PERMISSION` 與唯讀 agent 設定 | 2.x 不再讀 `OPENCODE_PERMISSION`；唯讀角色靠隔離設定檔中 `asura-readonly` agent 的 `"*": "deny"` 與白名單，與工具名稱（2.x 的 shell 工具改名為 `shell`）無關 |
 
@@ -130,7 +130,7 @@ OpenCode 2.x 的 `--version` 輸出 `opencode vX.Y.Z`，Asura 只剝掉 `opencod
 | `/tmp`、`/var/tmp`、`/run` | 空的 tmpfs | 否；看不到主機 `/run` 底下的 socket（docker、session bus），只唯讀掛回 resolv.conf 檔案 |
 | 其他 | 唯讀 | —；唯讀擋不住對 unix socket 的連線，`/run` 以外權限開放的 socket 仍連得到（#85） |
 
-OpenCode 2.x 的命令經 pty daemon 執行，每個 daemon 在 state 目錄的 `pty` 底下留一份 `service.json`（socket 路徑與 token；socket 本身在 `/tmp/opencode-pty-<uid>`）。2.x 寫入角色的沙箱以空的 tmpfs 遮住 `$XDG_STATE_HOME/opencode/pty`：看不到使用者背景服務的紀錄，沙箱內 daemon 的紀錄也不會寫回主機（2026-12-03 #93）。
+OpenCode 2.x 的命令經 pty daemon 執行，每個 daemon 在 state 目錄的 `pty` 底下留一份 `service.json`（socket 路徑與 token；socket 本身在 `/tmp/opencode-pty-<uid>`）。2.x 寫入角色的沙箱以空的 tmpfs 遮住 `$XDG_STATE_HOME/opencode/pty`：看不到使用者背景服務的紀錄，沙箱內 daemon 的紀錄也不會寫回主機（2026-12-03 #93）。workspace 等於或包含這個 pty 目錄時（例如 `~/.local`、`~/.local/state`，或自訂 `XDG_STATE_HOME` 及其上層目錄），workspace 的可寫掛載會蓋掉遮蔽，2.x 寫入角色同樣以 unsupported 拒絕；1.x 沒有這層遮蔽，不受影響。
 
 沙箱另開 PID 與 IPC namespace，也另開 session，命令沒有控制終端。取消時連命令已脫離行程樹的（例如 `cmd &` 之後 shell 先結束）也一併回收。
 

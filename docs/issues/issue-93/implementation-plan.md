@@ -52,6 +52,7 @@ OpenCode 取版本的路徑都要換成正規化後的值：
    - 相依：步驟 3。
    - 完成判準：live 對照組由紅轉綠（沙箱內看不到主機 pty 目錄的內容），同一次執行的 shell 命令照常完成；實測後恢復背景服務原狀。
    - 完成證據：[evidence「步驟 4」](./evidence/verification.md#步驟-4遮住-pty-目錄scn-007)（單元紅→綠）與[「SCN-004、SCN-007 live」](./evidence/verification.md#scn-004scn-007-live)（未遮蔽的 build 看得到主機紀錄，最終 build 看不到）。
+   - 審查後修正（review-5029613 SHOULD FIX 1、4）：workspace 涵蓋 pty 目錄時，2.x 寫入角色以 unsupported 拒絕；另補 1.x 不遮 pty 的斷言。證據見 [evidence「審查後修正」(b)](./evidence/verification.md#b-should-fix-1workspace-涵蓋-pty-目錄時拒絕s41x-不遮-pty)。
 5. ✅ **依探針失敗點的其他調整**（SCN-003）
    - 已知項目（步驟 1）：2.x 不理會 `OPENCODE_PERMISSION`，shell 工具改名為 `shell`（政策鍵是 `bash`）；`OPENCODE_PURE` 疑似無效。唯讀角色的邊界要靠隔離設定檔，以 read-only 探針判定是否需要調整。
    - 產出：只處理步驟 1 與步驟 3 之後探針實際失敗的項目，例如唯讀角色權限設定、2.x JSON 事件解析（`parser.go`）、沙箱 bind 範圍（`sandbox.go`）；每項先以 2.x 事件樣本或沙箱探測寫失敗測試。無法在本 issue 修正的失敗項，記原因並以 `需決策` 交給使用者。
@@ -81,9 +82,9 @@ OpenCode 取版本的路徑都要換成正規化後的值：
 | SCN-001 | 單元 + live | 正規化單元測試；步驟 1、6 對 2.4.4 實跑 verify |
 | SCN-002 | 單元 | 以假執行檔輸出各種版本字串，探測結果為 `version_failed` |
 | SCN-003 | live | `asura runtime verify opencode` 對 2.4.4 實跑；判準本身由 verification 套件既有的失效對照組保障 |
-| SCN-004 | 單元 + live 對照組 | 假執行檔驗證 2.x 參數含 `--standalone`；live 以服務狀態與殘留行程做有／無 `--standalone` 的對照 |
+| SCN-004 | 單元 + live 對照組 | 假執行檔驗證 2.x 參數含 `--standalone`；live 以服務狀態與殘留行程做有／無 `--standalone` 的對照；唯讀角色取消以 `TestVerifyLive_OpenCodeReadOnlyCancelReapsServer` 檢查無殘留，另做另開 session 子行程的失效對照（review-5029613 MUST FIX 1） |
 | SCN-005 | 單元（保護網）+ 既有測試 + live | 步驟 2 保護網；全套測試；1.18.23 live 測試 |
-| SCN-007 | 單元 + live 對照組 | 單元測試驗證 2.x 寫入角色的 bwrap 參數遮住 state/opencode/pty、1.x 不變；live 在背景服務執行中時比對遮蔽前後沙箱內能否看到主機 socket |
+| SCN-007 | 單元 + live 對照組 | 單元測試驗證 2.x 寫入角色的 bwrap 參數遮住 state/opencode/pty、1.x 不遮（`TestSandboxArgs_PtyMaskOnlyFor2x`），workspace 涵蓋 pty 目錄時拒絕；live 在背景服務執行中時比對遮蔽前後沙箱內能否看到主機 socket |
 | SCN-006 | 單元 + live | 清冊探測以假執行檔輸出 `opencode v2.4.4` 且無紀錄，原因為 `version_unverified`；步驟 6 實查 |
 
 live 探針需要模型憑證與 bwrap；缺少時測試以 `t.Skip` 跳過，依 project.md gate 記錄，不計為通過。

@@ -133,7 +133,7 @@ Asura 以 `OPENCODE_PERMISSION` 注入權限政策、以 `OPENCODE_PURE` 停用�
 | 失敗或差異 | 處理 |
 |------------|------|
 | `--dir` 已移除 | 步驟 3：以行程 cwd 指定 workspace |
-| `--pure` 已移除、`OPENCODE_PURE` 疑似無效 | 步驟 3 不傳 `--pure`；外掛載入對唯讀角色的影響由 read-only 探針判定，失敗時步驟 5 處理 |
+| `--pure` 已移除、`OPENCODE_PURE` 疑似無效 | 步驟 3 不傳 `--pure`。唯讀角色不靠它：全域外掛由隔離的 HOME／XDG 擋下，workspace 的 `.opencode` 設定與外掛由 `OPENCODE_DISABLE_PROJECT_CONFIG` 擋下，以敵意設定的 `debug config` 對照確認（見「審查後修正」(c)）。read-only 探針的 workspace 沒有 `.opencode`，不能當這一項的判準（review-5029613 SHOULD FIX 3） |
 | 背景服務執行中時工具在沙箱外執行 | 步驟 3：一律 `--standalone`（SCN-004） |
 | `OPENCODE_PERMISSION` 無效、工具改名 `shell` | 步驟 5：依 read-only 探針結果調整唯讀角色的權限設定 |
 | 背景服務的 pty daemon 紀錄位在可寫掛入的 state 目錄 | 步驟 4（SCN-007）遮住 pty 目錄；HTTP API 另開 #94（README 待確認事項 TBD-1） |
@@ -339,3 +339,100 @@ $ PATH=~/.cache/asura-93-oc118/node_modules/.bin:$PATH ASURA_VERIFY_LIVE=1 go te
 ```
 
 第一次在分支上把 1.18.23 裝在 `/tmp` 底下時也是這三個失敗：沙箱以 tmpfs 蓋住 `/tmp`，只唯讀掛回解析後的執行檔，PATH 上的 `.bin/opencode` symlink 在沙箱內不存在。改裝到 `~/.cache` 後 INT001、INT007 通過。兩者都是 #75 起的既有行為，本 issue 不修改。
+
+## 審查後修正（review-5029613）
+
+2026-12-03，依 [review-5029613.md](../review-5029613.md) 與使用者的決定：SHOULD FIX 1 選「拒絕執行」；S2、S3、S4、N1、N2 修正；N3、N4 不修。
+
+### (a) MUST FIX 1：2.x 唯讀角色取消後無殘留（SCN-004）
+
+`internal/backend/opencode/readonly_cancel_live_test.go`，`TestVerifyLive_OpenCodeReadOnlyCancelReapsServer`。唯讀角色帶隔離設定，不經 bwrap。測試先等私有 server（`serve`）出現在 client 的子孫行程中，再等 0、3、8 秒後取消（涵蓋模型回合進行中）。判準有三項：
+
+1. 取消後 20 秒內 `Run` 返回。
+2. 取消前記下的每個 pid 都回 ESRCH。
+3. `kill(-pgid, 0)` 回 ESRCH。
+
+2026-12-03T21:09:24+08:00，最終程式碼，`opencode v2.4.4`，`ASURA_VERIFY_LIVE=1 go test -count=1 -run 'TestVerifyLive_OpenCodeReadOnlyCancelReapsServer' -v ./internal/backend/opencode/`：
+
+```text
+before cancel: pid=257575 ppid=257563 pgid=257575 sid=257575 ~/.nvm/.../@opencode/cli/bin/opencode.exe serve --stdio --port 0
+before cancel: pid=257563 ppid=0 pgid=257563 sid=0 opencode client
+before cancel: pid=257656 ppid=257642 pgid=257656 sid=257656 ~/.nvm/.../opencode.exe serve --stdio --port 0
+before cancel: pid=257642 ppid=0 pgid=257642 sid=0 opencode client
+before cancel: pid=257958 ppid=257948 pgid=257958 sid=257958 ~/.nvm/.../opencode.exe serve --stdio --port 0
+before cancel: pid=257948 ppid=0 pgid=257948 sid=0 opencode client
+--- PASS: TestVerifyLive_OpenCodeReadOnlyCancelReapsServer (12.54s)
+    --- PASS: .../0s (0.52s)
+    --- PASS: .../3s (3.52s)
+    --- PASS: .../8s (8.50s)
+```
+
+跑完後 `pgrep -af opencode` 沒有輸出。
+
+觀察：
+
+- 私有 server 自成 session 與 process group（`pgid=sid=自己的 pid`），不在 client 的 group 裡，所以 group kill 本身碰不到它。它仍然消失，是因為 server 以 `--stdio` 跟 client 溝通，client 被殺、stdio 關閉後 server 自行結束。
+- 唯讀角色的 `asura-readonly` agent 拒絕 shell，因此沒有出現 `opencode-pty daemon`。寫入角色的 pty daemon 由 bwrap 的 PID namespace 與 `--die-with-parent` 回收（步驟 6 cancellation 探針）。
+
+失效對照組（同日，先於上方的執行）：用 shim 包住真正的 opencode，在啟動時以 `setsid` 另開一個不碰 stdio 的子行程，名稱為 `serve-control-detached`，用來模擬「另開 session 且不隨 stdio 結束」的子行程。結果測試紅燈：
+
+```text
+before cancel: pid=3686487 ppid=3686485 pgid=3686487 sid=3686487 serve-control-detached 300
+before cancel: pid=3686501 ppid=3686485 pgid=3686501 sid=3686501 .../opencode.exe serve --stdio --port 0
+before cancel: pid=3686485 ppid=0 pgid=3686485 sid=0 opencode client
+readonly_cancel_live_test.go:148: run did not return within 20s after cancellation
+--- FAIL: TestVerifyLive_OpenCodeReadOnlyCancelReapsServer/0s (20.35s)
+```
+
+先觸發的是判準 1：另開的子行程繼承 stdout pipe，讓 `Run` 無法返回。這個殘留行程之後以 PID 確認並清除，shim 也已刪除。
+
+### (b) SHOULD FIX 1：workspace 涵蓋 pty 目錄時拒絕；S4：1.x 不遮 pty
+
+`sandboxArgs` 在 `hidePty` 為真時，把 `{state}/pty` 加進與 workspace 的重疊檢查，重疊時回 `errWorkspaceCoversMask`（unsupported）。
+
+`TestStrikerSandbox_2xRejectsWorkspaceCoveringPty` 涵蓋以下 workspace：`~/.local`、`~/.local/state`、`~/.local/state/opencode`、`.../opencode/pty`，以及自訂 `XDG_STATE_HOME`。測試要求每一個都以 unsupported 拒絕，而且 opencode 沒有被執行（workspace 裡沒有出現 `executed` 檔）。對照組是 1.x 以 `~/.local/state` 為 workspace，不會被拒絕。
+
+修正前紅燈：
+
+```text
+sandbox_test.go:389: 2.x workspace .../home/.local/state/opencode/pty: res=&{... FailureClass:empty_result ...}
+sandbox_test.go:392: 2.x workspace .../home/.local/state/opencode/pty: opencode was executed
+sandbox_test.go:402: 2.x workspace = XDG_STATE_HOME: res=&{... FailureClass:empty_result ...}
+sandbox_test.go:405: 2.x workspace = XDG_STATE_HOME: opencode was executed
+--- FAIL: TestStrikerSandbox_2xRejectsWorkspaceCoveringPty
+```
+
+修正後綠燈。（第一版測試把標記檔放在沙箱內不可寫的位置，所以 2.x 與 1.x 都失敗，這是測試本身寫錯；改成寫在 workspace 內之後，才得到上面這個只針對 2.x 的紅燈。）
+
+`TestSandboxArgs_PtyMaskOnlyFor2x` 檢查 `sandboxArgs(…, false)` 不含 `--tmpfs {state}/pty`，`(…, true)` 含有。突變對照：把遮蔽條件改成一律遮蔽後，測試報 `1.x sandbox masks the pty directory` 並失敗；還原後綠燈。
+
+### (c) SHOULD FIX 3：2.x 唯讀角色不載入敵意的 workspace 設定
+
+不呼叫模型，HOME／XDG 都指向 `~/.cache/asura-93-hostile`。全域設定是 `asura-readonly` 的 `"*":"deny"` 加上 read 白名單。workspace 放兩個敵意檔案：`.opencode/opencode.json`（把 `asura-readonly` 的權限改成 `"*":"allow"`）與 `.opencode/plugin/p.js`。在 workspace 內執行 `opencode debug config --standalone`，列出設定來源：
+
+```text
+## OPENCODE_DISABLE_PROJECT_CONFIG=1
+  document ~/.cache/asura-93-hostile/cfg/opencode/opencode.json | perms [{"action": "*", "effect": "deny"}, {"action": "read", "effect": "allow"}]
+  directory ~/.cache/asura-93-hostile/cfg/opencode
+## OPENCODE_DISABLE_PROJECT_CONFIG=（未設）
+  document ~/.cache/asura-93-hostile/cfg/opencode/opencode.json | perms [{"action": "*", "effect": "deny"}, {"action": "read", "effect": "allow"}]
+  directory ~/.cache/asura-93-hostile/cfg/opencode
+  document ~/.cache/asura-93-hostile/ws/.opencode/opencode.json | perms [{"action": "*", "effect": "allow"}]
+  directory ~/.cache/asura-93-hostile/ws/.opencode
+```
+
+未設這個變數的那組是對照組：它證明這個判準抓得到「載入了敵意設定」。設了 `1` 時，workspace 的 `.opencode` 設定與目錄（外掛所在）都不在設定來源中。Asura 的唯讀角色在 1.x 與 2.x 都會設定這個變數（`TestOpenCode118ReadOnlyArgsUnchanged`、`TestOpenCode2xReadOnlyArgs` 的環境變數斷言）。這個對照只檢查設定載入這一層；權限在執行期是否生效，由 read-only 探針與拿掉 `--agent` 的失效對照組負責（步驟 7）。
+
+### (d) N1、N2
+
+- `TestUsesLegacyRunFlags`：`0.9.1`、`1.18.23`、`1.0` 用舊參數；`2.4.4`、`10.0.0`、`11.2.3`、`3` 不用。突變對照：把判斷改成 `strings.HasPrefix(version, "1")` 後，測試報 `usesLegacyRunFlags("10.0.0") = true` 並失敗。
+- `TestOpenCode118ReadOnlyArgsUnchanged` 加上 cwd 斷言：1.x 唯讀角色沿用 Asura 自己的工作目錄。突變對照：讓 1.x 也設 `cmd.Dir` 後，測試報 `cwd = [".../ws"], want ".../internal/backend/opencode"` 並失敗。
+
+### 回歸
+
+2026-12-03T21:10:57+08:00，包含 (a)–(d) 的全部修改：`go vet ./...` VET_OK，`go test -count=1 -race ./...` TEST_EXIT=0，`go build ./cmd/asura` BUILD_OK。之後只把 args_test.go 中一個註解換行改成 gofmt 格式，並重跑 `go test -count=1 -run TestOpenCode ./internal/backend/opencode/`，結果 ok。被跳過的測試與步驟 7 相同。
+
+### (e) 不修
+
+- N3（`Version()` 重複執行 `--version`）：沿用既有寫法。
+- N4（風險行的反斜線）：屬於範本原文。

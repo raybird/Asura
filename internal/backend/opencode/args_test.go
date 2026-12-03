@@ -94,6 +94,12 @@ func TestOpenCode118ReadOnlyArgsUnchanged(t *testing.T) {
 	if got := readLines(t, filepath.Join(ws, "args.txt")); strings.Join(got, "\x00") != strings.Join(wantArgs, "\x00") {
 		t.Errorf("args = %q, want %q", got, wantArgs)
 	}
+	// 1.x 唯讀角色不改 cwd，沿用 Asura 自己的工作目錄（review-5029613 NICE TO HAVE 2）。
+	if cwd, err := os.Getwd(); err != nil {
+		t.Fatal(err)
+	} else if got := readLines(t, filepath.Join(ws, "cwd.txt")); len(got) != 1 || got[0] != cwd {
+		t.Errorf("cwd = %q, want %q", got, cwd)
+	}
 	wantEnv := []string{"OPENCODE_CONFIG_DIR", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_PERMISSION", "OPENCODE_PURE"}
 	if got := readLines(t, filepath.Join(ws, "env.txt")); strings.Join(got, ",") != strings.Join(wantEnv, ",") {
 		t.Errorf("OPENCODE_* env = %q, want %q", got, wantEnv)
@@ -150,6 +156,10 @@ func TestOpenCode2xReadOnlyArgs(t *testing.T) {
 	}
 	if got := readLines(t, filepath.Join(ws, "cwd.txt")); len(got) != 1 || got[0] != ws {
 		t.Errorf("cwd = %q, want %q", got, ws)
+	}
+	// 2.x 唯讀角色不載入 workspace 的 .opencode 設定與外掛，靠的是這個變數（review-5029613 SHOULD FIX 3）。
+	if env := readLines(t, filepath.Join(ws, "env.txt")); !strings.Contains(","+strings.Join(env, ",")+",", ",OPENCODE_DISABLE_PROJECT_CONFIG,") {
+		t.Errorf("OPENCODE_* env %q lacks OPENCODE_DISABLE_PROJECT_CONFIG", env)
 	}
 }
 

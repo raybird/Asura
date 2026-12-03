@@ -362,3 +362,88 @@ func TestStrikerSandbox_2xHidesHostPtySockets(t *testing.T) {
 		t.Errorf("host pty socket was removed: %v", err)
 	}
 }
+
+// 2026-12-03：issue-93 review-5029613 SHOULD FIX 1，workspace 涵蓋 state 目錄的 pty 時，可寫掛載會蓋掉 2.x 的 pty 遮蔽；
+// 比照 #75 Q8 以 unsupported 拒絕。1.x 沒有 pty 遮蔽，同樣的 workspace 照常執行。
+func TestStrikerSandbox_2xRejectsWorkspaceCoveringPty(t *testing.T) {
+	requireBwrap(t)
+	root, home := sandboxRoot(t)
+	write := func(version string) string {
+		bin := filepath.Join(root, "bin", "opencode")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = --version ] && { echo '"+version+"'; exit 0; }\n: > executed\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return bin
+	}
+	state := filepath.Join(home, ".local", "state")
+	covering := []string{filepath.Join(home, ".local"), state, filepath.Join(state, "opencode"), filepath.Join(state, "opencode", "pty")}
+	for _, ws := range covering {
+		if err := os.MkdirAll(ws, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v2 := NewAdapter(AdapterConfig{BinaryPath: write("opencode v2.4.4"), ExpectedVersion: "2.4.4", Role: RoleStriker})
+	for _, ws := range covering {
+		res, err := v2.Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: ws, Prompt: "p"})
+		if err == nil || res == nil || res.FailureClass != backend.FailureUnsupported {
+			t.Errorf("2.x workspace %s: res=%+v err=%v", ws, res, err)
+		}
+		if _, err := os.Stat(filepath.Join(ws, "executed")); err == nil {
+			t.Errorf("2.x workspace %s: opencode was executed", ws)
+		}
+	}
+	// 自訂 XDG_STATE_HOME：它的上層目錄同樣涵蓋 pty。
+	custom := filepath.Join(root, "xdg-state")
+	if err := os.MkdirAll(custom, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", custom)
+	if res, err := v2.Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: custom, Prompt: "p"}); err == nil || res == nil || res.FailureClass != backend.FailureUnsupported {
+		t.Errorf("2.x workspace = XDG_STATE_HOME: res=%+v err=%v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(custom, "executed")); err == nil {
+		t.Error("2.x workspace = XDG_STATE_HOME: opencode was executed")
+	}
+	t.Setenv("XDG_STATE_HOME", "")
+	// 對照：1.x 沒有 pty 遮蔽，workspace 是 state 目錄時照常執行。
+	v1 := NewAdapter(AdapterConfig{BinaryPath: write("1.18.31"), ExpectedVersion: "1.18.31", Role: RoleStriker})
+	if res, _ := v1.Run(context.Background(), &backend.ExecutionRequest{Role: backend.RoleStriker, Workspace: state, Prompt: "p"}); res != nil && res.FailureClass == backend.FailureUnsupported {
+		t.Errorf("1.x workspace %s rejected: %+v", state, res)
+	}
+	if _, err := os.Stat(filepath.Join(state, "executed")); err != nil {
+		t.Errorf("1.x workspace %s: opencode was not executed", state)
+	}
+}
+
+// 2026-12-03：issue-93 review-5029613 SHOULD FIX 4，只有 2.x 的沙箱參數遮住 state 目錄的 pty。
+func TestSandboxArgs_PtyMaskOnlyFor2x(t *testing.T) {
+	root, home := sandboxRoot(t)
+	bin := filepath.Join(root, "bin", "opencode")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home}
+	pty := filepath.Join(home, ".local", "state", "opencode", "pty")
+	masks := func(hidePty bool) bool {
+		args, err := sandboxArgs(env, filepath.Join(root, "ws"), bin, hidePty)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(strings.Join(args, "\x00"), "\x00--tmpfs\x00"+pty+"\x00")
+	}
+	if masks(false) {
+		t.Error("1.x sandbox masks the pty directory")
+	}
+	if !masks(true) {
+		t.Error("2.x sandbox does not mask the pty directory")
+	}
+}
+
+// 2026-12-03：issue-93 review-5029613 NICE TO HAVE 1，只有主版本 0、1 用 --dir、--pure。
+func TestUsesLegacyRunFlags(t *testing.T) {
+	for version, want := range map[string]bool{"0.9.1": true, "1.18.23": true, "1.0": true, "2.4.4": false, "10.0.0": false, "11.2.3": false, "3": false} {
+		if got := usesLegacyRunFlags(version); got != want {
+			t.Errorf("usesLegacyRunFlags(%q) = %v, want %v", version, got, want)
+		}
+	}
+}

@@ -37,13 +37,18 @@ func sandboxArgs(env []string, workspace, bin string, hidePty bool) ([]string, e
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
-	for _, masked := range []string{home, "/tmp", "/var/tmp", "/run"} {
+	data := xdgDir(env, "XDG_DATA_HOME", home, ".local/share")
+	state := xdgDir(env, "XDG_STATE_HOME", home, ".local/state")
+	masks := []string{home, "/tmp", "/var/tmp", "/run"}
+	if hidePty {
+		// 2026-12-03：issue-93 review-5029613，workspace 涵蓋 pty 目錄時，它的可寫掛載會蓋掉 pty 遮蔽。
+		masks = append(masks, filepath.Join(state, "pty"))
+	}
+	for _, masked := range masks {
 		if rel, err := filepath.Rel(workspace, masked); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return nil, errWorkspaceCoversMask
 		}
 	}
-	data := xdgDir(env, "XDG_DATA_HOME", home, ".local/share")
-	state := xdgDir(env, "XDG_STATE_HOME", home, ".local/state")
 	for _, dir := range []string{data, state} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err

@@ -146,9 +146,10 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 | 2026-12-03 | 依 TBD-1 的回答新增並核准 SCN-007；HTTP API 另開 #94 |
 | 2026-12-03 | SCN-007 措辭修訂：實測發現 pty 目錄放的是各 pty daemon 的 service.json（socket 路徑與 token），socket 本身在 /tmp/opencode-pty-{uid}（沙箱已遮住 /tmp）；判準仍是沙箱內看不到主機 pty 目錄的內容，必要檢查不變 |
 | 2026-12-03 | SCN-003 措辭修訂：issue 原文的「5 項探針」照 Codex 列入唯讀沙箱探針，OpenCode 的探針集合本來就是 4 項（`verification.Probes` 只對提供 ReadOnlySandbox 的 Codex 加入），必要檢查不變 |
+| 2026-12-03 | review-5029613 RETURN TO execute-task。使用者決定 SHOULD FIX 1 拒絕執行（workspace 涵蓋 pty 目錄時 unsupported），S2、S3、S4、N1、N2 修正，N3、N4 不修；MUST FIX 1 補唯讀角色取消的 live 證據 |
 
 ---
 **建立日期**: 2026-12-03  
 **分級**: Medium — 改動集中在 OpenCode adapter 單一 package，另有共用探測函式的小幅擴充  
 **風險**: High\
-**狀態**: 修正審查發現中
+**狀態**: 審查中
