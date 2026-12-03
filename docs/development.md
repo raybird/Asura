@@ -100,4 +100,19 @@ v1.2：
 - [Issue 54 TestRuntimeSelectionThreeFaceAndQueueGuard 偶發失敗](issues/issue-54/README.md)
 - [Issue 60 TestExecutionAuditConcurrentWriter 偶發失敗](issues/issue-60/README.md)
 
+v1.3：
+
+- [Issue 51 TestRuntimeSelectionLocalCancel 偶發 runtime did not start](issues/issue-51/README.md)
+- [Issue 58 Installer 取消 latest 解析到 v1.1.0 的免驗](issues/issue-58/README.md)
+- [Issue 70 TestCLI_LatestReview_H01 偶發 side-effect marker 出現](issues/issue-70/README.md)
+- [Issue 73 Runtime 版本改為通過驗證即可使用](issues/issue-73/README.md)
+- [Issue 74 取消任務時回收 Codex 與 OpenCode 的子孫樹](issues/issue-74/README.md)
+- [Issue 75 OpenCode 寫入角色 OS 沙箱](issues/issue-75/README.md)
+- [Issue 79 Runtime 未驗證時 --backend auto 建立任務失敗](issues/issue-79/README.md)
+
+v1.4：
+
+- [Issue 92 CI 在 Ubuntu 26.04 runner 上全部紅燈](issues/issue-92/README.md)
+- [Issue 93 支援 OpenCode 2.x](issues/issue-93/README.md)
+
 階段規劃歷史：[本機核心合併後的階段規劃](plans/post-core-roadmap.md)（已由 v1.0 完成）
