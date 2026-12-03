@@ -84,9 +84,10 @@
    - 相依：步驟 1
    - 完成判準：做法沒變的文件不改；有變的已同步
    - 完成證據：project.md 本地 gate 改為「Ubuntu 26.04 的 bubblewrap 套件自帶放行的 AppArmor profile，作法見 ci.yml」，驗證入口的 Playwright 改為 1.65.1；development.md 的 workflow 說明改為「固定版本 OpenCode、bubblewrap 0.10 以上，ubuntu-26.04」。`docs/guides/runtimes.md` 寫的是 24.04 與 Debian 12 套件版本不足，對使用者仍正確，不改
-6. 📝 **AC-4：合併後 main CI** — 驗證方式：AC-4 的檢查方式
+6. ✅ **AC-4：合併後 main CI** — 驗證方式：AC-4 的檢查方式
    - 相依：PR 合併
    - 完成判準：合併後記為 `等待外部驗收窗`（事件：PR 合併後 main 的第一個 push run 完成，`gh run list --workflow ci.yml --branch main --limit 1` 判斷），取得結果後記錄 run 編號並結案
+   - 完成證據：PR #95 合併為 `ca2ce89` 後的 main push run 47122710325 全部步驟 success，0 FAIL、29 個 SKIP 已全部分類，沒有 bwrap 原因、namespace unavailable 或 PID namespace 略過訊息；見 [evidence/ci-verification.md](evidence/ci-verification.md)「AC-4」
 
 ## Timeline
 
@@ -102,4 +103,4 @@
 **建立日期**: 2026-12-03  
 **分級**: Small — 只改 workflow 與兩處文件敘述  
 **風險**: Medium\
-**狀態**: 審查通過（review-883c61e）
+**狀態**: 已完成
