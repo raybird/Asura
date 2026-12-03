@@ -44,7 +44,7 @@
 
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
-| TBD-1 | ci.yml 與 release.yml 的 runs-on 要明寫 ubuntu-26.04 還是維持 ubuntu-latest；2026-12-03 使用者回覆「要先看 ci 的版本」，等步驟 1 在 runner 上的結果出來再決定 | 待確認 | 決定 release.yml 是否修改、步驟 2 的內容；不影響步驟 1 |
+| TBD-1 | ci.yml 與 release.yml 的 runs-on 要明寫 ubuntu-26.04 還是維持 ubuntu-latest | 已解決：2026-12-03 使用者先回覆「要先看 ci 的版本」，看過步驟 1 的 runner（Image ubuntu-26.04、Version 20261122.9.1）後選「兩個都明寫 ubuntu-26.04」。release.yml 只用 Go、sh、awk、gh；v1.3.0 的 Release run 47068557739 已在同一個 ubuntu-26.04 映像 20261122.9.1 上成功 | release.yml 是否修改、步驟 2 的內容 |
 | TBD-2 | Playwright 1.50.1 不支援 ubuntu26.04（run 47078867588 的 Web Git memory browser probe 失敗：`Playwright does not support chromium on ubuntu26.04-x64`），要升級、拆 24.04 job 還是整個 CI 退回 24.04 | 已解決：2026-12-03 使用者回覆「升級到 1.65.1」。playwright-core 1.61.0 起才有 ubuntu26.04-x64 的相依套件清單；1.50.1 當初沿用本機 playwright-go 快取版本，沒有相容性限制；本機 26.04 以 1.65.1 跑 ui-browser.cjs 為 PASS | AC-2 的 Web Git memory browser probe |
 
 ## 實作與驗證步驟
@@ -54,10 +54,11 @@
    - 相依：無
    - 完成判準：AC-1 檢查方式全部成立；找不到做法時依 AC-1 失敗路徑停下回報
    - 完成證據：run 47078867588（`608a8cd`，ubuntu-26.04 映像 20261122.9.1）bwrap 步驟 success，runner 預裝 bubblewrap 0.11.1，用系統 profile 即可；見 [evidence/ci-verification.md](evidence/ci-verification.md)「AC-1」
-2. 📝 **TBD-1 定案後套用 runner** — 驗證方式：`grep -n 'runs-on' .github/workflows/ci.yml .github/workflows/release.yml` 與決定一致
+2. ✅ **TBD-1 定案後套用 runner** — 驗證方式：`grep -n 'runs-on' .github/workflows/ci.yml .github/workflows/release.yml` 與決定一致
    - 產出：ci.yml、release.yml 的 runs-on
    - 相依：步驟 1、TBD-1
    - 完成判準：兩個 workflow 的 runs-on 符合使用者決定
+   - 完成證據：`grep -n 'runs-on'` 輸出 `ci.yml:17: runs-on: ubuntu-26.04`、`release.yml:23: runs-on: ubuntu-26.04`；release.yml 未另行觸發，在 26.04 可用的依據是 v1.3.0 的 Release run 47068557739（同映像）成功
 3. 📝 **AC-2：分支 CI 全綠且沒有因 bwrap 跳過** — 驗證方式：AC-2 的檢查方式，先做對照組（本機 PATH 不含 bwrap 時跑 bwrap 相依測試，確認出現 `bwrap unavailable` 跳過）
    - 產出：對照組命令與輸出、CI run 編號、各步驟結論、`--- SKIP` 原因清單，寫入 evidence
    - 相依：步驟 2
@@ -66,9 +67,10 @@
    - 完成證據：本機部分 2026-12-03 完成，見 [evidence/local-regression.md](evidence/local-regression.md)（vet、build 通過，race 測試 exit 0，29 個跳過已列原因）；CI 部分待步驟 3
    - 相依：步驟 3
    - 完成判準：本機與 CI 兩份紀錄都在，被測程式與 v1.3.0 相同
-5. 📝 **常青文件同步** — 驗證方式：`grep -n 'AppArmor' docs/agents/project.md` 與 `grep -n 'bubblewrap' docs/development.md` 的敘述與最終 ci.yml 做法一致
+5. ✅ **常青文件同步** — 驗證方式：`grep -n 'AppArmor' docs/agents/project.md` 與 `grep -n 'bubblewrap' docs/development.md` 的敘述與最終 ci.yml 做法一致
    - 相依：步驟 1
    - 完成判準：做法沒變的文件不改；有變的已同步
+   - 完成證據：project.md 本地 gate 改為「Ubuntu 26.04 的 bubblewrap 套件自帶放行的 AppArmor profile，作法見 ci.yml」，驗證入口的 Playwright 改為 1.65.1；development.md 的 workflow 說明改為「固定版本 OpenCode、bubblewrap 0.10 以上，ubuntu-26.04」。`docs/guides/runtimes.md` 寫的是 24.04 與 Debian 12 套件版本不足，對使用者仍正確，不改
 6. 📝 **AC-4：合併後 main CI** — 驗證方式：AC-4 的檢查方式
    - 相依：PR 合併
    - 完成判準：合併後記為 `等待外部驗收窗`（事件：PR 合併後 main 的第一個 push run 完成，`gh run list --workflow ci.yml --branch main --limit 1` 判斷），取得結果後記錄 run 編號並結案
@@ -79,6 +81,7 @@
 |------|------|
 | 2026-12-03 | 建立；AC-1～AC-4 依使用者 issue 驗收與逐題確認核准，runs-on 寫法記為 TBD-1 |
 | 2026-12-03 | TBD-2 決定把 CI 的 Playwright 升級到 1.65.1 |
+| 2026-12-03 | TBD-1 決定 ci.yml 與 release.yml 都明寫 ubuntu-26.04 |
 
 ---
 **建立日期**: 2026-12-03  

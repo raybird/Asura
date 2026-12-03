@@ -19,7 +19,8 @@ permissions:
 jobs:
   binaries:
     name: Build & Upload Linux Binaries
-    runs-on: ubuntu-latest
+    # 2026-12-03（#92）：明寫 runner 版本；ubuntu-latest 換到 26.04 時 CI 曾無預警紅燈，換版改在 PR 裡人工調整。
+    runs-on: ubuntu-26.04
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
