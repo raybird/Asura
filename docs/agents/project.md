@@ -14,7 +14,7 @@ go test -count=1 -race -v ./...
 go build ./cmd/asura
 ```
 
-CI 另跑記憶 lifecycle 效能探測（`-tags lifecycleperf`）與 Web UI／瀏覽器探測（Node、Playwright 1.50.1）；改到 `internal/storage` 記憶 lifecycle 或 `internal/web` 時，依 ci.yml 一併執行對應步驟。
+CI 另跑記憶 lifecycle 效能探測（`-tags lifecycleperf`）與 Web UI／瀏覽器探測（Node、Playwright 1.65.1）；改到 `internal/storage` 記憶 lifecycle 或 `internal/web` 時，依 ci.yml 一併執行對應步驟。
 
 ## 提交與交付
 

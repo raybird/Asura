@@ -12,9 +12,9 @@
 
 ## 涉及檔案
 
-- `.github/workflows/ci.yml` - runner 與 bwrap 安裝、放行、驗證步驟
+- `.github/workflows/ci.yml` - runner、bwrap 安裝與驗證步驟、瀏覽器探測的 Playwright 版本
 - `.github/workflows/release.yml` - runner（依 TBD-1 決定是否修改）
-- `docs/agents/project.md` - 本地 gate「Ubuntu 需 AppArmor 放行，作法見 ci.yml」，做法改變時同步
+- `docs/agents/project.md` - 驗證入口的 Playwright 版本；本地 gate「Ubuntu 需 AppArmor 放行，作法見 ci.yml」，做法改變時同步
 - `docs/development.md` - 目錄結構對 workflow 的說明「固定版本 OpenCode 與 bubblewrap」，bwrap 改用系統套件時同步
 
 ## 驗收條件
@@ -30,7 +30,7 @@
 
 - **核准日期**: 2026-12-03
 - **核准來源**: 2026-12-03 使用者在 GitHub issue #92 的驗收寫「CI 在 main 上回到綠燈，且 Vet 與 Test 步驟實際執行。」「本機或 CI 對 v1.3.0 的測試結果有紀錄。」（AC-2、AC-3、AC-4）；同日逐題確認，26.04 放行做法選「#92 一起處理」（AC-1），找不到做法時選「停下來問我」（AC-1 失敗路徑），main 綠燈的驗收方式選「分支 CI 綠燈＋合併後看 main」（AC-2、AC-4）
-- **核准 commit**: `待提交`
+- **核准 commit**: `6a0f60a`
 
 ## 風險與首要驗證
 
@@ -45,13 +45,15 @@
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
 | TBD-1 | ci.yml 與 release.yml 的 runs-on 要明寫 ubuntu-26.04 還是維持 ubuntu-latest；2026-12-03 使用者回覆「要先看 ci 的版本」，等步驟 1 在 runner 上的結果出來再決定 | 待確認 | 決定 release.yml 是否修改、步驟 2 的內容；不影響步驟 1 |
+| TBD-2 | Playwright 1.50.1 不支援 ubuntu26.04（run 47078867588 的 Web Git memory browser probe 失敗：`Playwright does not support chromium on ubuntu26.04-x64`），要升級、拆 24.04 job 還是整個 CI 退回 24.04 | 已解決：2026-12-03 使用者回覆「升級到 1.65.1」。playwright-core 1.61.0 起才有 ubuntu26.04-x64 的相依套件清單；1.50.1 當初沿用本機 playwright-go 快取版本，沒有相容性限制；本機 26.04 以 1.65.1 跑 ui-browser.cjs 為 PASS | AC-2 的 Web Git memory browser probe |
 
 ## 實作與驗證步驟
 
-1. 📝 **AC-1：26.04 runner 上的 bwrap 做法（首要驗證）** — 驗證方式：issue 分支改 ci.yml 的 bwrap 步驟（先試系統 bubblewrap 套件加系統 profile，不再另載 `asura-ci-bwrap`），推送後看 CI run；實驗期間 runner 明寫 ubuntu-26.04，避免 latest 再變動
+1. ✅ **AC-1：26.04 runner 上的 bwrap 做法（首要驗證）** — 驗證方式：issue 分支改 ci.yml 的 bwrap 步驟（先試系統 bubblewrap 套件加系統 profile，不再另載 `asura-ci-bwrap`），推送後看 CI run；實驗期間 runner 明寫 ubuntu-26.04，避免 latest 再變動
    - 產出：ci.yml 修改、CI run 編號與步驟 log 摘要
    - 相依：無
    - 完成判準：AC-1 檢查方式全部成立；找不到做法時依 AC-1 失敗路徑停下回報
+   - 完成證據：run 47078867588（`608a8cd`，ubuntu-26.04 映像 20261122.9.1）bwrap 步驟 success，runner 預裝 bubblewrap 0.11.1，用系統 profile 即可；見 [evidence/ci-verification.md](evidence/ci-verification.md)「AC-1」
 2. 📝 **TBD-1 定案後套用 runner** — 驗證方式：`grep -n 'runs-on' .github/workflows/ci.yml .github/workflows/release.yml` 與決定一致
    - 產出：ci.yml、release.yml 的 runs-on
    - 相依：步驟 1、TBD-1
@@ -76,6 +78,7 @@
 | 日期 | 異動 |
 |------|------|
 | 2026-12-03 | 建立；AC-1～AC-4 依使用者 issue 驗收與逐題確認核准，runs-on 寫法記為 TBD-1 |
+| 2026-12-03 | TBD-2 決定把 CI 的 Playwright 升級到 1.65.1 |
 
 ---
 **建立日期**: 2026-12-03  

@@ -67,7 +67,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/asura-browser/node_modules
         run: |
-          npm install --prefix "$RUNNER_TEMP/asura-browser" playwright@1.50.1
+          npm install --prefix "$RUNNER_TEMP/asura-browser" playwright@1.65.1
           "$RUNNER_TEMP/asura-browser/node_modules/.bin/playwright" install --with-deps chromium
           node docs/issues/issue-27/evidence/ui-browser.cjs
 
