@@ -1,0 +1,84 @@
+# Issue 92 - CI 在 Ubuntu 26.04 runner 上 bwrap 驗證被拒，自 2026-11-19 全部紅燈 (Small)
+
+## 概述
+
+`ci.yml` 用 `runs-on: ubuntu-latest`，GitHub 在 2026-11-19 前後把它換成 ubuntu-26.04（映像 20261111.196.1）。之後「Install bubblewrap and verify namespaces」一步以 `bwrap: setting up uid map: Permission denied` 失敗，Vet、race 測試、性能探測與瀏覽器探測都沒有跑，main 從 `fcc7f68` 到 `576e29e` 共 6 個提交（含 v1.3.0）沒有 CI 測試證據。最後一次綠燈是 2026-11-04 的 run 41752255372（ubuntu-24.04）。
+
+本 issue 在 26.04 runner 上找出讓 bwrap 建立 namespace 的做法並恢復 CI 綠燈，同時補上 v1.3.0 的測試紀錄。
+
+2026-12-03 已知線索（尚未在 runner 上驗證）：本機 Ubuntu 26.04.1 的 `bubblewrap` 套件已是 0.11.1（達到 #75 要求的 0.10），系統自帶 AppArmor profile `bwrap-userns-restrict`（profile 名 `bwrap`，掛在 `/usr/bin/bwrap`），本機 bwrap 可正常建立 namespace。ci.yml 另外載入的 `asura-ci-bwrap` profile 也掛在 `/usr/bin/bwrap`，兩者可能衝突；24.04 時代從原始碼建置 bwrap 的理由（套件只有 0.9.0）在 26.04 可能已不成立。
+
+不在範圍：bwrap 步驟以外的 CI 步驟調整、Node 20 action 棄用警告。
+
+## 涉及檔案
+
+- `.github/workflows/ci.yml` - runner 與 bwrap 安裝、放行、驗證步驟
+- `.github/workflows/release.yml` - runner（依 TBD-1 決定是否修改）
+- `docs/agents/project.md` - 本地 gate「Ubuntu 需 AppArmor 放行，作法見 ci.yml」，做法改變時同步
+- `docs/development.md` - 目錄結構對 workflow 的說明「固定版本 OpenCode 與 bubblewrap」，bwrap 改用系統套件時同步
+
+## 驗收條件
+
+1. **AC-1**：在 Ubuntu 26.04 的 GitHub runner 上，CI 的 bwrap 步驟通過：bwrap 版本 0.10 以上，且 ci.yml 現有的兩條驗證命令（PID／IPC namespace、HOME overlay）都成功 — 檢查方式：issue 分支 push 觸發的 CI run，`gh run view {run} --json jobs` 中該步驟為 success；Set up job 的 log 顯示 Ubuntu 26.04 與映像版本；步驟 log 印出 bwrap 版本
+   - 失敗路徑：步驟失敗或 runner 不是 26.04 即不通過。紅燈基線為 run 47069610968（26.04、`bwrap: setting up uid map: Permission denied`）。在 26.04 上找不到可行做法時，停止並帶著調查結果回報使用者決定，不自行退回 ubuntu-24.04
+2. **AC-2**：issue 分支的 CI（Test & Build）整體綠燈，Vet、Test with Race Detector、Lifecycle performance probe、Web memory UI probe、Web Git memory browser probe、Build CLI 皆為 success 而非 skipped，且 Test 步驟沒有任何以 bwrap 為原因的 `--- SKIP` — 檢查方式：`gh run view {run} --json jobs` 列出各步驟結論；`gh run view {run} --log` 取出所有 `--- SKIP` 的原因行，確認不含 bwrap
+   - 失敗路徑：任一步驟 failure 或 skipped，或出現 `bwrap unavailable`、`bwrap namespaces unavailable` 等跳過原因。對照組：本機以找不到 bwrap 的環境跑一次 bwrap 相依測試，確認這個判準抓得到 bwrap 不可用的跳過
+3. **AC-3**：v1.3.0（`4b29676`）程式的測試結果有紀錄，包含跳過的測試與原因 — 檢查方式：讀 [evidence/local-regression.md](evidence/local-regression.md)（本機）與 AC-2 的 CI run 紀錄；`git diff --stat 4b29676 {被測提交} -- ':!docs' ':!.github'` 無輸出，確認被測程式與 v1.3.0 相同
+   - 失敗路徑：紀錄缺跳過清單，或被測程式與 v1.3.0 有差異卻當成 v1.3.0 的結果
+4. **AC-4**：PR 合併後，main 的 push CI run 綠燈，Vet 與 Test 實際執行 — 檢查方式：同 AC-2，對象改為合併後 main 的第一個 push run
+   - 失敗路徑：同 AC-2
+
+- **核准日期**: 2026-12-03
+- **核准來源**: 2026-12-03 使用者在 GitHub issue #92 的驗收寫「CI 在 main 上回到綠燈，且 Vet 與 Test 步驟實際執行。」「本機或 CI 對 v1.3.0 的測試結果有紀錄。」（AC-2、AC-3、AC-4）；同日逐題確認，26.04 放行做法選「#92 一起處理」（AC-1），找不到做法時選「停下來問我」（AC-1 失敗路徑），main 綠燈的驗收方式選「分支 CI 綠燈＋合併後看 main」（AC-2、AC-4）
+- **核准 commit**: `待提交`
+
+## 風險與首要驗證
+
+- **最大風險**：26.04 runner 上 bwrap 被拒的原因未確認。本機 26.04 能用不代表 runner 能用：runner 映像的 AppArmor 設定、預裝套件與本機可能不同，改了 workflow 仍可能紅燈
+- **風險等級與理由**：Medium — 核心是外部平台行為未知；失敗只會讓 CI 維持紅燈，workflow 可直接回復，不影響產品程式與資料
+- **首要驗證**：在 issue 分支推送改過 bwrap 步驟的 ci.yml，讓真實 26.04 runner 執行，log 同時印出 AppArmor 相關狀態供診斷
+- **選擇理由**：問題出在 runner 環境，本機重現不了，最小真實執行最直接；分支 push 本來就會觸發 CI（ci.yml 的 `issue-*` 規則）
+- **完成證據**：AC-1 的 bwrap 步驟 success，log 有 26.04 映像版本與 bwrap 版本
+
+## 待確認事項
+
+| 編號 | 事項 | 狀態 | 影響 |
+|------|------|------|------|
+| TBD-1 | ci.yml 與 release.yml 的 runs-on 要明寫 ubuntu-26.04 還是維持 ubuntu-latest；2026-12-03 使用者回覆「要先看 ci 的版本」，等步驟 1 在 runner 上的結果出來再決定 | 待確認 | 決定 release.yml 是否修改、步驟 2 的內容；不影響步驟 1 |
+
+## 實作與驗證步驟
+
+1. 📝 **AC-1：26.04 runner 上的 bwrap 做法（首要驗證）** — 驗證方式：issue 分支改 ci.yml 的 bwrap 步驟（先試系統 bubblewrap 套件加系統 profile，不再另載 `asura-ci-bwrap`），推送後看 CI run；實驗期間 runner 明寫 ubuntu-26.04，避免 latest 再變動
+   - 產出：ci.yml 修改、CI run 編號與步驟 log 摘要
+   - 相依：無
+   - 完成判準：AC-1 檢查方式全部成立；找不到做法時依 AC-1 失敗路徑停下回報
+2. 📝 **TBD-1 定案後套用 runner** — 驗證方式：`grep -n 'runs-on' .github/workflows/ci.yml .github/workflows/release.yml` 與決定一致
+   - 產出：ci.yml、release.yml 的 runs-on
+   - 相依：步驟 1、TBD-1
+   - 完成判準：兩個 workflow 的 runs-on 符合使用者決定
+3. 📝 **AC-2：分支 CI 全綠且沒有因 bwrap 跳過** — 驗證方式：AC-2 的檢查方式，先做對照組（本機 PATH 不含 bwrap 時跑 bwrap 相依測試，確認出現 `bwrap unavailable` 跳過）
+   - 產出：對照組命令與輸出、CI run 編號、各步驟結論、`--- SKIP` 原因清單，寫入 evidence
+   - 相依：步驟 2
+   - 完成判準：AC-2 檢查方式全部成立
+4. ⏳ **AC-3：v1.3.0 測試紀錄** — 驗證方式：AC-3 的檢查方式
+   - 完成證據：本機部分 2026-12-03 完成，見 [evidence/local-regression.md](evidence/local-regression.md)（vet、build 通過，race 測試 exit 0，29 個跳過已列原因）；CI 部分待步驟 3
+   - 相依：步驟 3
+   - 完成判準：本機與 CI 兩份紀錄都在，被測程式與 v1.3.0 相同
+5. 📝 **常青文件同步** — 驗證方式：`grep -n 'AppArmor' docs/agents/project.md` 與 `grep -n 'bubblewrap' docs/development.md` 的敘述與最終 ci.yml 做法一致
+   - 相依：步驟 1
+   - 完成判準：做法沒變的文件不改；有變的已同步
+6. 📝 **AC-4：合併後 main CI** — 驗證方式：AC-4 的檢查方式
+   - 相依：PR 合併
+   - 完成判準：合併後記為 `等待外部驗收窗`（事件：PR 合併後 main 的第一個 push run 完成，`gh run list --workflow ci.yml --branch main --limit 1` 判斷），取得結果後記錄 run 編號並結案
+
+## Timeline
+
+| 日期 | 異動 |
+|------|------|
+| 2026-12-03 | 建立；AC-1～AC-4 依使用者 issue 驗收與逐題確認核准，runs-on 寫法記為 TBD-1 |
+
+---
+**建立日期**: 2026-12-03  
+**分級**: Small — 只改 workflow 與兩處文件敘述  
+**風險**: Medium\
+**狀態**: 待實作
