@@ -16,6 +16,10 @@ GitHub [#93](https://github.com/raybird/Asura/issues/93)。2026-12-03 安裝 Ope
 - 2.x 的 `run` 預設連到「background service」（`opencode service start/stop/status` 管理），`--standalone` 才改用自己的私有 server，另有 `--server` 可指定網址。若 `run` 連到沙箱外的背景服務，模型的工具會在背景服務行程裡執行，#75 的 bwrap 沙箱、唯讀角色的隔離設定與取消回收都可能被繞過。本機實測時 `opencode service status` 為 `stopped`；`run` 是否會自動啟動服務、沙箱內能否找到沙箱外的服務，尚未實測。
 - 本機沒有內建版本 1.18.23 的執行檔（`~/.cache/asura-probe-issue-2` 不存在，PATH 上是 2.4.4）；CI 以 `npm install -g opencode-ai@1.18.23` 安裝，但沒有模型憑證。
 
+## 現況
+
+**現行 review**: review-5029613.md
+
 ## 關鍵差異
 
 | 項目 | 變更前 | 變更後 |
@@ -147,4 +151,4 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 **建立日期**: 2026-12-03  
 **分級**: Medium — 改動集中在 OpenCode adapter 單一 package，另有共用探測函式的小幅擴充  
 **風險**: High\
-**狀態**: 審查中
+**狀態**: 修正審查發現中
