@@ -18,7 +18,7 @@ GitHub [#93](https://github.com/raybird/Asura/issues/93)。2026-12-03 安裝 Ope
 
 ## 現況
 
-**現行 review**: review-0851c7d.md
+**現行 review**: review-c00ec10.md
 
 ## 關鍵差異
 
@@ -154,4 +154,4 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 **建立日期**: 2026-12-03  
 **分級**: Medium — 改動集中在 OpenCode adapter 單一 package，另有共用探測函式的小幅擴充  
 **風險**: High\
-**狀態**: 審查中
+**狀態**: 審查通過（review-c00ec10）
