@@ -12,7 +12,7 @@
 
 ## 現況
 
-**現行 review**: [review-84d2eef.md](review-84d2eef.md)
+**現行 review**: [review-883c61e.md](review-883c61e.md)
 
 ## 涉及檔案
 
@@ -99,4 +99,4 @@
 **建立日期**: 2026-12-03  
 **分級**: Small — 只改 workflow 與兩處文件敘述  
 **風險**: Medium\
-**狀態**: 待覆審
+**狀態**: 審查通過（review-883c61e）
