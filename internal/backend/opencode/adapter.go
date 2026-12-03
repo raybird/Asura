@@ -207,7 +207,7 @@ func validateOpenCodeVersion(ctx context.Context, binPath string, expectedVersio
 	if err != nil {
 		return fmt.Errorf("execute opencode --version: %w", err)
 	}
-	ver := strings.TrimSpace(string(out))
+	ver := NormalizeOpenCodeVersion(string(out))
 	if err := admitOpenCode(ver, binPath, expectedVersion, recordsPath); err != nil {
 		return fmt.Errorf("unsupported opencode version %s: %w", ver, err)
 	}
@@ -363,7 +363,7 @@ func (a *Adapter) Version(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("execute opencode --version: %w", err)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return NormalizeOpenCodeVersion(string(out)), nil
 }
 
 // Capabilities 回傳 OpenCode 支援的能力清單

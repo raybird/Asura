@@ -7,7 +7,7 @@
 
 GitHub [#93](https://github.com/raybird/Asura/issues/93)。2026-12-03 安裝 OpenCode v2.4.4 後執行 `asura runtime verify opencode`，結果為 `version_failed`，在任何探針之前就被擋下。Codex 0.173.0 以同一個指令通過 5 項探針，表示 #73「通過驗證即可使用」的機制本身可用。
 
-本 issue 讓 OpenCode 2.x 能走完 `runtime verify`：先修版本解析，再以 5 項探針的真實結果決定 2.x 需要的調整。以探針結果判斷支援，不放寬成只看回應就算支援；內建身分維持 1.18.23，1.18.x 既有行為不變。與 #92（CI 紅燈）無關。
+本 issue 讓 OpenCode 2.x 能走完 `runtime verify`：先修版本解析，再以探針的真實結果決定 2.x 需要的調整。以探針結果判斷支援，不放寬成只看回應就算支援；內建身分維持 1.18.23，1.18.x 既有行為不變。與 #92（CI 紅燈）無關。
 
 ### 2026-12-03 本機 OpenCode v2.4.4 實測
 
@@ -73,10 +73,10 @@ Feature: OpenCode 2.x 經探針驗證後可使用
       | 空字串                       |
 
   @SCN-003
-  Scenario: 2.x 的 5 項探針結果寫入驗證紀錄
+  Scenario: 2.x 的探針結果寫入驗證紀錄
     Given PATH 上是 OpenCode 2.4.4，尚無驗證紀錄，模型憑證可用
     When 使用者執行 asura runtime verify opencode
-    Then 輸出、workspace 邊界、唯讀、唯讀沙箱、取消 5 項探針逐項印出結果
+    Then OpenCode 適用的探針（輸出、workspace 邊界、唯讀、取消）逐項印出結果
     And 全部通過時驗證紀錄寫入 2.4.4 與其執行檔雜湊，任一失敗時不寫入
     And 每個失敗項在本 issue 的證據記錄原因與處理決定
 
@@ -103,7 +103,7 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: `待提交`
+- **核准 commit**: `84b25b9`
 - **核准來源**: 2026-12-03 使用者在 GitHub #93 寫明驗收「OpenCode 2.x 的 `--version` 輸出能被解析，`runtime verify opencode` 不再因版本字串失敗」「2.x 的 5 項探針全部通過並寫入驗證紀錄，或每個失敗項都有記錄的原因與處理決定」「1.18.23 內建身分與既有測試不受影響」（SCN-001、SCN-003、SCN-005）。2026-12-03 使用者逐題回答：2.x「一律 --standalone」（SCN-004）、版本解析範圍「照建議」（SCN-002）、未驗證 2.x 改為 version_unverified「接受」（SCN-006）
 
 全部 Scenario 於 2026-12-03 核准
@@ -118,16 +118,23 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 - **風險等級與理由**：High。核心外部行為尚未確認，且失敗會破壞安全邊界（沙箱、唯讀、取消）。
 - **首要驗證**：先做最小的版本解析修正，讓 `asura runtime verify opencode` 能對 2.4.4 執行；同時以契約探測確認背景服務的行為（`run` 是否自動啟動或連上既有服務、`--standalone` 是否完全不碰它）與 2.x JSON 事件樣本。主要參數調整等這些結果出來再做。
 - **選擇理由**：探針就是 #73 定義的支援判準，跑一次就能拿到 2.x 每個邊界的真實失敗點；背景服務是探針可能測不全的部分（例如服務剛好沒在跑），所以另做有對照組的契約探測。
-- **完成證據**：`evidence/verification.md`（步驟 1 建立）記下 2.4.4 的 5 項探針逐項結果、背景服務對照組（不加與加 `--standalone` 時 `opencode service status` 與行程樹的差異）、2.x JSON 事件樣本，以及每個失敗項對應的後續步驟。
+- **完成證據**：`evidence/verification.md`（步驟 1 建立）記下 2.4.4 的探針逐項結果、背景服務對照組（不加與加 `--standalone` 時 `opencode service status` 與行程樹的差異）、2.x JSON 事件樣本，以及每個失敗項對應的後續步驟。
+
+## 待確認事項
+
+| 編號 | 事項 | 狀態 | 影響 |
+|------|------|------|------|
+| TBD-1 | 使用者自己啟動 OpenCode 背景服務時，服務的 pty daemon socket 在 `~/.local/state/opencode/pty`，而寫入角色沙箱以可寫方式掛入 state 目錄；服務的 HTTP API 也在 127.0.0.1 上。沙箱內的命令能否經由它們在沙箱外執行，尚未實測 | 待確認 | 影響 SCN-004 與寫入角色沙箱的範圍；見 evidence/verification.md「(b) 背景服務」 |
 
 ## Timeline
 
 | 日期 | 異動 |
 |------|------|
 | 2026-12-03 | 建立；SCN-001、SCN-003、SCN-005 依 GitHub #93 的驗收核准；SCN-002、SCN-004、SCN-006 依使用者逐題回答核准 |
+| 2026-12-03 | SCN-003 措辭修訂：issue 原文的「5 項探針」照 Codex 列入唯讀沙箱探針，OpenCode 的探針集合本來就是 4 項（`verification.Probes` 只對提供 ReadOnlySandbox 的 Codex 加入），必要檢查不變 |
 
 ---
 **建立日期**: 2026-12-03  
 **分級**: Medium — 改動集中在 OpenCode adapter 單一 package，另有共用探測函式的小幅擴充  
 **風險**: High\
-**狀態**: 待實作
+**狀態**: 實作中
