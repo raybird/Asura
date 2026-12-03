@@ -34,7 +34,7 @@ jobs:
         run: npm install -g opencode-ai@1.18.23
 
       # 2026-12-03（#92）：ubuntu-26.04 的 bubblewrap 套件已是 0.11（OpenCode HOME overlay 需 0.10 以上，#75），
-      # 並自帶掛在 /usr/bin/bwrap 的 AppArmor profile（bwrap-userns-restrict）放行 user namespace，不再自行建置與另載 profile。
+      # 26.04 的 apparmor 套件內建掛在 /usr/bin/bwrap 的 profile（bwrap-userns-restrict）放行 user namespace，不再自行建置與另載 profile。
       - name: Install bubblewrap and verify namespaces
         run: |
           sudo apt-get update

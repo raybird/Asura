@@ -14,7 +14,7 @@ go build ./cmd/asura
 ## 結果
 
 - `go vet ./...`：通過
-- `go test -count=1 -race -v ./...`：exit 0，25 個 package 全部 `ok`，732 個 `--- PASS`，0 個 `--- FAIL`，29 個 `--- SKIP`
+- `go test -count=1 -race -v ./...`：exit 0，25 個 package 全部 `ok`，732 個 `--- PASS`（只算頂層測試；CI 紀錄的 1109 含子測試），0 個 `--- FAIL`，29 個 `--- SKIP`
 - `go build ./cmd/asura`：通過
 
 ## 跳過的測試（不計為通過）
@@ -26,4 +26,4 @@ go build ./cmd/asura
 | 需要 ASURA_VERIFY_LIVE=1（會呼叫模型） | TestVerifyLive_* 共 13 個（Antigravity、Codex、OMP、OpenCode） |
 | 需要 live OAuth 或 opt-in 探測 | TestLiveAdapter ×2、TestUtilityLiveProbe、TestUtilityCapacityProbe |
 
-依賴 OpenCode 1.18.23 加 bwrap 的 TestINT001、TestINT001Unit、TestINT007 與 ThreeFace 在本機沒跑到；CI 會安裝 OpenCode 1.18.23，這幾項由 AC-2 的 CI run 補上。
+依賴 OpenCode 1.18.23 加 bwrap 的 TestINT001、TestINT001Unit、TestINT007 與 ThreeFace 在本機沒跑到。CI 雖然安裝 OpenCode 1.18.23，但沒有模型憑證，這 4 項在 CI 同樣跳過（見 [ci-verification.md](ci-verification.md)「AC-2」），本 issue 沒有它們的執行結果。
