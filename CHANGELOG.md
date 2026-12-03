@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [v1.3.0] - 2026-12-03
+
+**Runtime 驗證與沙箱收斂**：runtime 版本改為通過 `asura runtime verify` 即可使用，新增 Pi CLI 後端，OpenCode 寫入角色改在 bwrap 內執行，取消任務會回收整棵子孫樹，並恢復 Antigravity（由 agy 管理登入目錄）。升級前請先閱讀下方相容性說明。
+
 ### 🚀 新增功能 (Features)
 - **[runtime]**：2026-11-19 新增 Pi CLI 後端，綁定專用登入目錄並經版本驗證後在 bwrap 沙箱執行。
 - **[runtime]**：新增 `asura runtime verify <runtime>`。對已安裝的 runtime 版本實際執行 probe（輸出、workspace 邊界、唯讀或憑證邊界、取消；Codex 另以 `codex sandbox` 不經模型驗證唯讀沙箱），全部通過才把身分（runtime、版本、SHA-256）記到 `$XDG_DATA_HOME/asura/runtime-verification.json`，之後該版本即可使用；`--list` 列出內建身分與紀錄，`--remove` 移除紀錄，內建身分不能移除 (#73)
