@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+## [v1.4.0] - 2026-12-04
+
+**OpenCode 2.x 支援**：OpenCode 2.x 經 `asura runtime verify opencode` 驗證後可以使用，內建身分仍是 1.18.23，1.x 的執行參數不變。CI 與 Release 改為固定 `ubuntu-26.04`。
+
+### 🚀 新增功能 (Features)
+- **[runtime]**：OpenCode 2.x 可經 `asura runtime verify opencode` 驗證後使用，2.4.4 實測 4 個 probe（`output`、`workspace-boundary`、`read-only`、`cancellation`）全部通過。2.x 的 `--version` 輸出 `opencode vX.Y.Z`，Asura 只剝掉 `opencode v` 前綴，以 `X.Y.Z` 作為版本，其他格式仍判 `version_failed`。2.x 以行程 cwd 指定 workspace（寫入角色由 bwrap 的 `--chdir` 指定），並一律加 `--standalone` 使用 opencode 自己的私有 server，不連到使用者啟動的背景服務 (#93)
+
+### 🔒 安全性 (Security)
+- **[runtime]**：OpenCode 2.x 寫入角色的沙箱以空的 tmpfs 遮住 `$XDG_STATE_HOME/opencode/pty`。該目錄放著 pty daemon 的 `service.json`（socket 路徑與 token），可寫掛入時沙箱內命令能讀到並連上主機的 daemon。workspace 等於或包含該目錄時，2.x 寫入角色以 unsupported 拒絕 (#93)
+
+### 🔄 相容性
+- **[OpenCode 2.x]**：2.x 已移除 `--dir` 與 `--pure`，也不再讀 `OPENCODE_PERMISSION`。唯讀角色改靠隔離的 HOME／XDG（不載入全域設定與外掛）、`OPENCODE_DISABLE_PROJECT_CONFIG`（不載入 workspace 設定與外掛）與設定檔中 `asura-readonly` agent 的 `"*": "deny"` 白名單。`runtime verify` 的 cancellation 探針只測寫入角色，驗證新的 2.x 版本時要另外以 `ASURA_VERIFY_LIVE=1` 跑 `TestVerifyLive_OpenCodeReadOnlyCancelReapsServer` (#93)
+
+### ⚙️ 建置與發佈
+- **[ci]**：CI 與 Release workflow 的 `runs-on` 固定為 `ubuntu-26.04`，不再用 `ubuntu-latest`（換到 26.04 時 CI 曾自 2026-11-19 起無預警紅燈，Vet 與測試未執行）；bwrap 改用系統套件（0.11），Playwright 升到 1.65.1。換 runner 版本改在 PR 裡人工調整 (#92)
+
+### 📌 已知限制
+- 使用者自己啟動 OpenCode 2.x 背景服務（`opencode service start`）時，寫入角色的沙箱連得到它在 localhost 上的 HTTP API（#94）。
+- 沿用 v1.3.0 的限制：沙箱沒有網路隔離（#85）、OpenCode data 目錄可寫（#87）、OMP 與 Antigravity 的沙箱連得到 docker socket（#84）。
+
 ## [v1.3.0] - 2026-12-03
 
 **Runtime 驗證與沙箱收斂**：runtime 版本改為通過 `asura runtime verify` 即可使用，新增 Pi CLI 後端，OpenCode 寫入角色改在 bwrap 內執行，取消任務會回收整棵子孫樹，並恢復 Antigravity（由 agy 管理登入目錄）。升級前請先閱讀下方相容性說明。
