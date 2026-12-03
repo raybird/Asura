@@ -41,8 +41,9 @@ func sandboxArgs(env []string, workspace, bin string, hidePty bool) ([]string, e
 	state := xdgDir(env, "XDG_STATE_HOME", home, ".local/state")
 	masks := []string{home, "/tmp", "/var/tmp", "/run"}
 	if hidePty {
-		// 2026-12-03：issue-93 review-5029613，workspace 涵蓋 pty 目錄時，它的可寫掛載會蓋掉 pty 遮蔽。
-		masks = append(masks, filepath.Join(state, "pty"))
+		// 2026-12-03：issue-93 review-5029613，workspace 涵蓋 pty 目錄時，它的可寫掛載會蓋掉 pty 遮蔽；
+		// workspace 已解析 symlink，pty 路徑也要解析才比對得到（review-0851c7d）。
+		masks = append(masks, resolveExistingPrefix(filepath.Join(state, "pty")))
 	}
 	for _, masked := range masks {
 		if rel, err := filepath.Rel(workspace, masked); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -69,6 +70,20 @@ func sandboxArgs(env []string, workspace, bin string, hidePty bool) ([]string, e
 	}
 	args = append(args, "--ro-bind", bin, bin, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--")
 	return args, nil
+}
+
+// resolveExistingPrefix 解析 path 已存在的最長前綴的 symlink，再接回尚未存在的部分。
+func resolveExistingPrefix(path string) string {
+	rest := ""
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+	}
 }
 
 // xdgDir 依 OpenCode 的 XDG 規則回傳它的目錄：key 有值時用 <key>/opencode，否則用 <home>/<fallback>/opencode。

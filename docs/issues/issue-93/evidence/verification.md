@@ -436,3 +436,32 @@ sandbox_test.go:405: 2.x workspace = XDG_STATE_HOME: opencode was executed
 
 - N3（`Version()` 重複執行 `--version`）：沿用既有寫法。
 - N4（風險行的反斜線）：屬於範本原文。
+
+## 審查後修正（review-0851c7d）
+
+2026-12-03，依 [review-0851c7d.md](../review-0851c7d.md)，使用者決定修正 SHOULD FIX 1、NICE 1、NICE 2。
+
+### SHOULD FIX 1：XDG_STATE_HOME 是 symlink 時的 pty 重疊檢查
+
+workspace 已經過 `EvalSymlinks` 解析，pty 路徑卻沒有，所以 `XDG_STATE_HOME` 是相對 symlink、workspace 是 symlink 目標時，重疊檢查比對不到。修正方式：比對前用 `resolveExistingPrefix` 解析 pty 路徑中已存在的最長前綴，再接回尚未存在的部分；bwrap 參數本身不變。
+
+`TestSandboxArgs_2xRejectsWorkspaceCoveringPtyThroughSymlink` 重現 reviewer 的情境：`XDG_STATE_HOME={root}/statelink`，其中 `statelink -> real-state`。測試要求 workspace 為 `real-state` 與 `real-state/opencode` 時回 `errWorkspaceCoversMask`。對照組有兩個：workspace 為 `ws` 時照常產生參數；1.x 以 `real-state` 為 workspace 時不拒絕。
+
+修正前紅燈：
+
+```text
+sandbox_test.go:470: 2.x workspace ~/.cache/asura-opencode-sandbox-…/real-state (XDG_STATE_HOME symlink): err=<nil>, want errWorkspaceCoversMask
+sandbox_test.go:470: 2.x workspace ~/.cache/asura-opencode-sandbox-…/real-state/opencode (XDG_STATE_HOME symlink): err=<nil>, want errWorkspaceCoversMask
+--- FAIL: TestSandboxArgs_2xRejectsWorkspaceCoveringPtyThroughSymlink
+```
+
+修正後綠燈。`TestStrikerSandbox_*`、`TestSandboxArgs_*`、`TestOpenCode*` 也全部重跑，結果都是 PASS（`-race`）。
+
+### NICE 1、NICE 2
+
+- NICE 1：README `## 待確認事項` 新增 TBD-2，記錄使用者對 review-5029613 兩個 `需決策` 項目的答案。
+- NICE 2：docs/guides/runtimes.md 的 2.x 對照表新增「取消」一列，說明唯讀角色取消時依賴私有 server 隨 stdio 關閉而結束，並寫明驗證新的 2.x 版本時要另外跑 live 測試。
+
+### 回歸
+
+2026-12-03T21:32:20+08:00，包含上述全部修改：`go vet ./...` VET_OK，`go test -count=1 -race ./...` TEST_EXIT=0，`go build ./cmd/asura` BUILD_OK。被跳過的測試與步驟 7 相同。

@@ -137,6 +137,7 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
 | TBD-1 | 使用者自己啟動 OpenCode 背景服務時，服務的 pty daemon socket 在 `~/.local/state/opencode/pty`，而寫入角色沙箱以可寫方式掛入 state 目錄；服務的 HTTP API 也在 127.0.0.1 上。沙箱內的命令能否經由它們在沙箱外執行，尚未實測 | 已解決（2026-12-03）：使用者選「本 issue 先實測沙箱內能否連上主機的 pty socket 當紅燈，2.x 寫入角色沙箱用 tmpfs 遮住 state/opencode/pty；HTTP API 屬於沙箱未隔離網路的既有問題，另開 issue 追蹤」，pty 部分列為 SCN-007；追蹤：HTTP API 於 #94 | 影響 SCN-004 與寫入角色沙箱的範圍；見 evidence/verification.md「(b) 背景服務」 |
+| TBD-2 | review-5029613 的兩個 `需決策`：MUST FIX 1（2.x 唯讀角色取消後可能殘留子行程）要補證據還是豁免；SHOULD FIX 1（workspace 涵蓋 state/pty 時遮蔽被蓋掉）要拒絕還是接受 | 已解決（2026-12-03）：使用者選 MUST FIX 1 補 live 證據（做法 A）、SHOULD FIX 1「拒絕執行」：2.x 寫入角色遇到 workspace 等於或包含 `{state}/pty`（兩邊先解析 symlink）時以 unsupported 拒絕，1.x 不受影響 | SCN-004 的唯讀角色證據；2.x 寫入角色可接受的 workspace 範圍；見 evidence/verification.md「審查後修正」 |
 
 ## Timeline
 
@@ -147,9 +148,10 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 | 2026-12-03 | SCN-007 措辭修訂：實測發現 pty 目錄放的是各 pty daemon 的 service.json（socket 路徑與 token），socket 本身在 /tmp/opencode-pty-{uid}（沙箱已遮住 /tmp）；判準仍是沙箱內看不到主機 pty 目錄的內容，必要檢查不變 |
 | 2026-12-03 | SCN-003 措辭修訂：issue 原文的「5 項探針」照 Codex 列入唯讀沙箱探針，OpenCode 的探針集合本來就是 4 項（`verification.Probes` 只對提供 ReadOnlySandbox 的 Codex 加入），必要檢查不變 |
 | 2026-12-03 | review-5029613 RETURN TO execute-task。使用者決定 SHOULD FIX 1 拒絕執行（workspace 涵蓋 pty 目錄時 unsupported），S2、S3、S4、N1、N2 修正，N3、N4 不修；MUST FIX 1 補唯讀角色取消的 live 證據 |
+| 2026-12-03 | review-0851c7d PASS，附 SHOULD FIX 1（XDG_STATE_HOME 是 symlink 時 pty 重疊檢查被繞過）與兩項 NICE；使用者決定三項都修，修正後重新覆審 |
 
 ---
 **建立日期**: 2026-12-03  
 **分級**: Medium — 改動集中在 OpenCode adapter 單一 package，另有共用探測函式的小幅擴充  
 **風險**: High\
-**狀態**: 審查通過（review-0851c7d）
+**狀態**: 審查中

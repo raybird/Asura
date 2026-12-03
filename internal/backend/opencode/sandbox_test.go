@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -445,5 +446,35 @@ func TestUsesLegacyRunFlags(t *testing.T) {
 		if got := usesLegacyRunFlags(version); got != want {
 			t.Errorf("usesLegacyRunFlags(%q) = %v, want %v", version, got, want)
 		}
+	}
+}
+
+// 2026-12-03：issue-93 review-0851c7d SHOULD FIX 1，XDG_STATE_HOME 是 symlink 時，要以解析後的路徑比對 workspace 與 pty 目錄。
+func TestSandboxArgs_2xRejectsWorkspaceCoveringPtyThroughSymlink(t *testing.T) {
+	root, home := sandboxRoot(t)
+	bin := filepath.Join(root, "bin", "opencode")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(root, "real-state")
+	if err := os.MkdirAll(filepath.Join(real, "opencode", "pty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "statelink")
+	if err := os.Symlink("real-state", link); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "XDG_STATE_HOME=" + link}
+	for _, ws := range []string{real, filepath.Join(real, "opencode")} {
+		if _, err := sandboxArgs(env, ws, bin, true); !errors.Is(err, errWorkspaceCoversMask) {
+			t.Errorf("2.x workspace %s (XDG_STATE_HOME symlink): err=%v, want errWorkspaceCoversMask", ws, err)
+		}
+	}
+	// 對照：workspace 不涵蓋 pty 目錄時照常產生參數；1.x 沒有 pty 遮蔽，不拒絕。
+	if _, err := sandboxArgs(env, filepath.Join(root, "ws"), bin, true); err != nil {
+		t.Errorf("2.x workspace ws: %v", err)
+	}
+	if _, err := sandboxArgs(env, real, bin, false); err != nil {
+		t.Errorf("1.x workspace %s: %v", real, err)
 	}
 }
