@@ -13,7 +13,8 @@ concurrency:
 jobs:
   test:
     name: Test & Build
-    runs-on: ubuntu-latest
+    # 2026-12-03（#92）：明寫 runner 版本；ubuntu-latest 換到 26.04 時 CI 曾無預警紅燈，換版改在 PR 裡人工調整。
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -32,28 +33,17 @@ jobs:
       - name: Install Pinned OpenCode 1.18.23
         run: npm install -g opencode-ai@1.18.23
 
-      # 2026-11-03：OpenCode 寫入角色的 HOME overlay 需要 bwrap 0.10 以上（#75），ubuntu-24.04 的套件只有 0.9.0；
-      # 改從固定雜湊的 release 原始碼建置，裝在 /usr/bin，下方 AppArmor profile 才對得上。
+      # 2026-12-03（#92）：ubuntu-26.04 的 bubblewrap 套件已是 0.11（OpenCode HOME overlay 需 0.10 以上，#75），
+      # 26.04 的 apparmor 套件內建掛在 /usr/bin/bwrap 的 profile（bwrap-userns-restrict）放行 user namespace，不再自行建置與另載 profile。
       - name: Install bubblewrap and verify namespaces
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build libcap-dev pkg-config
-          curl -sSfL -o "$RUNNER_TEMP/bubblewrap.tar.xz" https://github.com/containers/bubblewrap/releases/download/v0.11.1/bubblewrap-0.11.1.tar.xz
-          echo "c1b7455a1283b1295879a46d5f001dfd088c0bb0f238abb5e128b3583a246f71  $RUNNER_TEMP/bubblewrap.tar.xz" | sha256sum -c -
-          tar -xJf "$RUNNER_TEMP/bubblewrap.tar.xz" -C "$RUNNER_TEMP"
-          meson setup "$RUNNER_TEMP/bwrap-build" "$RUNNER_TEMP/bubblewrap-0.11.1" --prefix=/usr -Dman=disabled -Dtests=false -Dselinux=disabled -Dbash_completion=disabled -Dzsh_completion=disabled
-          ninja -C "$RUNNER_TEMP/bwrap-build"
-          sudo ninja -C "$RUNNER_TEMP/bwrap-build" install
+          sudo apt-get install -y bubblewrap
           bwrap --version
-          # 2026-09-30: Ubuntu restricts unprivileged user namespaces; allow only bwrap.
-          sudo tee /etc/apparmor.d/asura-ci-bwrap > /dev/null <<'EOF'
-          abi <abi/4.0>,
-          include <tunables/global>
-          profile asura-ci-bwrap /usr/bin/bwrap flags=(unconfined) {
-            userns,
-          }
-          EOF
-          sudo apparmor_parser -r /etc/apparmor.d/asura-ci-bwrap
+          dpkg --compare-versions "$(bwrap --version | awk '{print $2}')" ge 0.10
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          ls /etc/apparmor.d | grep -i bwrap || true
+          sudo aa-status | grep -i bwrap || true
           bwrap --unshare-pid --unshare-ipc --ro-bind / / --proc /proc --die-with-parent -- /usr/bin/true
           bwrap --unshare-pid --ro-bind / / --overlay-src "$HOME" --tmp-overlay "$HOME" -- /usr/bin/true
 
@@ -78,7 +68,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/asura-browser/node_modules
         run: |
-          npm install --prefix "$RUNNER_TEMP/asura-browser" playwright@1.50.1
+          npm install --prefix "$RUNNER_TEMP/asura-browser" playwright@1.65.1
           "$RUNNER_TEMP/asura-browser/node_modules/.bin/playwright" install --with-deps chromium
           node docs/issues/issue-27/evidence/ui-browser.cjs
 

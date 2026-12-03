@@ -12,7 +12,7 @@
 ```
 Asura/
 ├── .gitignore             # Git 忽略設定（排除本地資料庫與暫存檔）
-├── .github/workflows/     # CI（vet、test、build；固定版本 OpenCode 與 bubblewrap）與 Release（推送 v* tag 時發佈 Linux 執行檔）
+├── .github/workflows/     # CI（vet、test、build；固定版本 OpenCode、bubblewrap 0.10 以上，ubuntu-26.04）與 Release（推送 v* tag 時發佈 Linux 執行檔）
 ├── README.md              # 專案說明文件
 ├── CHANGELOG.md           # 變更修訂紀錄
 ├── LICENSE                # MIT 授權
