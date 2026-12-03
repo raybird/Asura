@@ -52,10 +52,12 @@
 | TBD-2 | Playwright 1.50.1 不支援 ubuntu26.04（run 47078867588 的 Web Git memory browser probe 失敗：`Playwright does not support chromium on ubuntu26.04-x64`），要升級、拆 24.04 job 還是整個 CI 退回 24.04 | 已解決：2026-12-03 使用者回覆「升級到 1.65.1」。playwright-core 1.61.0 起才有 ubuntu26.04-x64 的相依套件清單；1.50.1 當初沿用本機 playwright-go 快取版本，沒有相容性限制；本機 26.04 以 1.65.1 跑 ui-browser.cjs 為 PASS | AC-2 的 Web Git memory browser probe |
 | TBD-3 | review-84d2eef 建議：local-regression.md 說 INT001 等 4 項由 AC-2 的 CI run 補上，與 CI 實際因沒有模型憑證而跳過矛盾；本機 PASS 數口徑未註明 | 已解決：2026-12-03 使用者回覆「照建議」，修正 evidence/local-regression.md，註明這 4 項在本機與 CI 都沒跑到、732 只算頂層測試 | AC-3 |
 | TBD-4 | review-84d2eef 建議：AC-2 判準只抓得到 bwrap 不存在；namespace 被拒時 clisandbox 的 SKIP 原因是 namespace unavailable，process_tree_test.go:67 只用 t.Log 略過子案例 | 不影響本次交付：2026-12-03 使用者回覆「照建議」，記入待確認。追蹤：AC-4（步驟 6）觀察時分類 Test 步驟的全部 SKIP 原因，並另外搜尋 namespace unavailable 與 process_tree_test.go:67 的略過訊息。本次 run 47112520303 的 28 個 SKIP 已全部分類，CI 的 bwrap 步驟也會先擋下 namespace 被拒 | AC-2、AC-4 |
-| TBD-5 | review-84d2eef 建議：合併前就把狀態寫成等待外部驗收窗 | 不影響本次交付：2026-12-03 使用者回覆「照建議」，不修。追蹤：無，docs/AGENTS.md 規定要等合併才能觀察的項目合併前維持實際階段，合併後依 dev-cycle 狀態表第一列改記等待外部驗收窗 | AC-4 |
+| TBD-5 | review-84d2eef 建議：合併前就把狀態寫成等待外部驗收窗 | 不影響本次交付：2026-12-03 使用者回覆「照建議」，不修。追蹤：無，dev-cycle 技能「推進與完成條件」第 5 項規定要等合併才能觀察的項目合併前維持實際階段，合併後依 dev-cycle 狀態表第一列改記等待外部驗收窗（2026-12-03 依 review-883c61e 建議更正出處） | AC-4 |
 | TBD-6 | review-84d2eef 建議：ci.yml 註解與 project.md 本地 gate 說放行 profile 是 bubblewrap 套件自帶，實際屬於 apparmor 套件 | 已解決：2026-12-03 使用者回覆「照建議」，修正 ci.yml 註解與 project.md 為 apparmor 套件內建的 bwrap-userns-restrict（本機 dpkg -S 確認） | AC-1 |
 | TBD-7 | review-84d2eef 建議：概述的不在範圍寫 bwrap 步驟以外的 CI 步驟調整，與 Playwright 升級不一致 | 不影響本次交付：2026-12-03 使用者回覆「照建議」，不修。追蹤：無，Playwright 升級的授權記在 TBD-2 | AC-2 |
 | TBD-8 | review-84d2eef 建議：metadata 的風險欄行尾有反斜線 | 不影響本次交付：2026-12-03 使用者回覆「照建議」，不修。追蹤：無，這是 readme-templates.md 範本的換行寫法 | 無 |
+| TBD-9 | review-883c61e 建議：TBD-5 的規則出處寫成 docs/AGENTS.md，實際出自 dev-cycle 技能 | 已解決：2026-12-03 使用者回覆「照建議」，更正 TBD-5 的出處 | 無 |
+| TBD-10 | review-883c61e 建議：步驟 5 的完成證據仍引用修正前的 project.md 原文 | 不影響本次交付：2026-12-03 使用者回覆「照建議」，不修。追蹤：無，更正後的寫法與理由記在 TBD-6，步驟 5 屬凍結內容 | 無 |
 
 ## 實作與驗證步驟
 
@@ -94,6 +96,7 @@
 | 2026-12-03 | TBD-2 決定把 CI 的 Playwright 升級到 1.65.1 |
 | 2026-12-03 | TBD-1 決定 ci.yml 與 release.yml 都明寫 ubuntu-26.04 |
 | 2026-12-03 | review-84d2eef 的建議記為 TBD-3～TBD-8，修正 TBD-3、TBD-6 |
+| 2026-12-03 | review-883c61e 的建議記為 TBD-9、TBD-10，更正 TBD-5 的出處 |
 
 ---
 **建立日期**: 2026-12-03  
