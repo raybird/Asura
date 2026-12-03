@@ -9,7 +9,7 @@
 ```bash
 curl -fsSL https://raw.githubusercontent.com/raybird/Asura/main/install.sh | sh
 # 指定版本或安裝目錄
-curl -fsSL https://raw.githubusercontent.com/raybird/Asura/main/install.sh | sh -s -- --version v1.2.0 --install-dir ~/bin
+curl -fsSL https://raw.githubusercontent.com/raybird/Asura/main/install.sh | sh -s -- --version v1.3.0 --install-dir ~/bin
 # 無法驗證發布者時拒絕安裝，而不是只核對 checksum（見「發布者驗證」）
 curl -fsSL https://raw.githubusercontent.com/raybird/Asura/main/install.sh | sh -s -- --require-attestation
 ```
@@ -51,8 +51,8 @@ gh attestation verify asura_<tag>_linux_amd64.tar.gz --bundle asura_<tag>_attest
 替換前依序檢查：checksum manifest 只能有一筆對應 asset、SHA-256 相符、archive 只含預期目錄下的一般檔案、需要驗證時發布者 attestation 通過、暫存的新 binary 執行 `version --json` 回報的版本與架構正確。任一步失敗都會保留原本的 binary 並清除暫存檔。`<install-dir>/asura` 若是 symlink 或目錄會直接拒絕，請自行移除或改用 `--install-dir`。重新安裝與升降版都會重新下載驗證；installer 不修改設定或資料，也不重啟執行中的 daemon。
 
 ```bash
-asura version          # asura v1.2.0 (commit abc1234, linux/amd64)
-asura version --json   # {"arch":"amd64","commit":"abc1234","os":"linux","version":"v1.2.0"}
+asura version          # asura v1.3.0 (commit abc1234, linux/amd64)
+asura version --json   # {"arch":"amd64","commit":"abc1234","os":"linux","version":"v1.3.0"}
 ```
 
 自行編譯的版本顯示 `dev`／`unknown`。
