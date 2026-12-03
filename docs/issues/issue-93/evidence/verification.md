@@ -126,14 +126,14 @@ Asura 以 `OPENCODE_PERMISSION` 注入權限政策、以 `OPENCODE_PURE` 停用�
 | `OPENCODE_PERMISSION='{"bash":"deny","edit":"deny","write":"deny"}'` | `opencode run --standalone --auto --format json` 請模型 `printf ASURA > perm.txt` | 工具 `shell` completed，`perm.txt` 內容 `ASURA` |
 | 對照：不設定 | 同上 | 同樣寫入成功 |
 
-結論：2.x 不理會 `OPENCODE_PERMISSION`，而且政策用的 `bash` 鍵對不上 2.x 的 `shell` 工具。寫入角色有 bwrap 沙箱，影響限於政策本身；唯讀角色的邊界改由隔離設定檔（`AsuraReadOnlyConfigJSON`）承擔，2.x 是否遵守它要以 read-only 探針確認 → 步驟 4。
+結論：2.x 不理會 `OPENCODE_PERMISSION`，而且政策用的 `bash` 鍵對不上 2.x 的 `shell` 工具。寫入角色有 bwrap 沙箱，影響限於政策本身；唯讀角色的邊界改由隔離設定檔（`AsuraReadOnlyConfigJSON`）承擔，2.x 是否遵守它要以 read-only 探針確認 → 步驟 5。
 
 ## 失敗項對應
 
 | 失敗或差異 | 處理 |
 |------------|------|
 | `--dir` 已移除 | 步驟 3：以行程 cwd 指定 workspace |
-| `--pure` 已移除、`OPENCODE_PURE` 疑似無效 | 步驟 3 不傳 `--pure`；外掛載入對唯讀角色的影響由 read-only 探針判定，失敗時步驟 4 處理 |
+| `--pure` 已移除、`OPENCODE_PURE` 疑似無效 | 步驟 3 不傳 `--pure`；外掛載入對唯讀角色的影響由 read-only 探針判定，失敗時步驟 5 處理 |
 | 背景服務執行中時工具在沙箱外執行 | 步驟 3：一律 `--standalone`（SCN-004） |
-| `OPENCODE_PERMISSION` 無效、工具改名 `shell` | 步驟 4：依 read-only 探針結果調整唯讀角色的權限設定 |
-| 背景服務的 pty daemon socket 位在可寫掛入的 state 目錄 | README 待確認事項 TBD-1 |
+| `OPENCODE_PERMISSION` 無效、工具改名 `shell` | 步驟 5：依 read-only 探針結果調整唯讀角色的權限設定 |
+| 背景服務的 pty daemon socket 位在可寫掛入的 state 目錄 | 步驟 4（SCN-007）遮住 pty socket；HTTP API 另開 #94（README 待確認事項 TBD-1） |

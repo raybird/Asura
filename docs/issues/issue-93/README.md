@@ -24,6 +24,7 @@ GitHub [#93](https://github.com/raybird/Asura/issues/93)。2026-12-03 安裝 Ope
 | 無法解析的版本輸出 | `version_failed` | 不變 |
 | 2.x 的 workspace 指定 | `--dir`（2.x 已移除） | 依探針結果決定，預期以行程 cwd 指定 |
 | 2.x 是否連到背景服務 | 未處理（預設會連） | 一律 `--standalone`，使用自己的私有 server |
+| 2.x 寫入角色沙箱內的 `~/.local/state/opencode/pty` | 可寫掛入，看得到主機背景服務的 pty socket | 以 tmpfs 遮住，只有這次執行自己的 pty daemon |
 | 1.18.x 的執行參數與內建身分 1.18.23 | `run --format json --dir …` | 不變 |
 
 ## 涉及檔案
@@ -37,7 +38,7 @@ internal/backend/
 │   ├── identity.go           # 可改：verify 規格使用解析後版本
 │   ├── inventory.go          # 可改：Probe 使用解析後版本
 │   ├── parser.go             # 視探針結果：2.x JSON 事件格式不同時才改
-│   └── sandbox.go            # 視探針結果：2.x data／state 位置不同時才改
+│   └── sandbox.go            # 可改：2.x 遮住 state 目錄下的 pty socket；其他 bind 視探針結果
 ├── verification/             # 不可觸及：探針判準不放寬
 └── codex/ omp/ antigravity/  # 不可觸及
 internal/audit/               # 不可觸及
@@ -88,6 +89,13 @@ Feature: OpenCode 2.x 經探針驗證後可使用
     And 取消任務後沒有殘留的 OpenCode 或模型啟動的行程
     And 若 --standalone 仍會啟動或連上背景服務，2.x 不寫入驗證紀錄，判為不支援
 
+  @SCN-007
+  Scenario: 2.x 寫入角色看不到主機背景服務的 pty socket
+    Given 使用者已啟動 OpenCode 背景服務，它的 pty daemon socket 在主機的 ~/.local/state/opencode/pty
+    When Asura 以寫入角色執行 2.x 任務，模型在沙箱內列出或連線該目錄的 socket
+    Then 沙箱內看不到主機的 pty socket，無法經由它在沙箱外執行命令
+    And 任務本身的 shell 命令照常執行
+
   @SCN-005
   Scenario: 1.18.x 行為不變
     Given OpenCode 是內建身分 1.18.23
@@ -104,7 +112,7 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 
 ## Gherkin 核准紀錄
 - **核准 commit**: `84b25b9`
-- **核准來源**: 2026-12-03 使用者在 GitHub #93 寫明驗收「OpenCode 2.x 的 `--version` 輸出能被解析，`runtime verify opencode` 不再因版本字串失敗」「2.x 的 5 項探針全部通過並寫入驗證紀錄，或每個失敗項都有記錄的原因與處理決定」「1.18.23 內建身分與既有測試不受影響」（SCN-001、SCN-003、SCN-005）。2026-12-03 使用者逐題回答：2.x「一律 --standalone」（SCN-004）、版本解析範圍「照建議」（SCN-002）、未驗證 2.x 改為 version_unverified「接受」（SCN-006）
+- **核准來源**: 2026-12-03 使用者在 GitHub #93 寫明驗收「OpenCode 2.x 的 `--version` 輸出能被解析，`runtime verify opencode` 不再因版本字串失敗」「2.x 的 5 項探針全部通過並寫入驗證紀錄，或每個失敗項都有記錄的原因與處理決定」「1.18.23 內建身分與既有測試不受影響」（SCN-001、SCN-003、SCN-005）。2026-12-03 使用者逐題回答：2.x「一律 --standalone」（SCN-004）、版本解析範圍「照建議」（SCN-002）、未驗證 2.x 改為 version_unverified「接受」（SCN-006）。2026-12-03 使用者回答 TBD-1：遮 pty socket、HTTP API 另開 issue（SCN-007）
 
 全部 Scenario 於 2026-12-03 核准
 
@@ -124,13 +132,14 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
-| TBD-1 | 使用者自己啟動 OpenCode 背景服務時，服務的 pty daemon socket 在 `~/.local/state/opencode/pty`，而寫入角色沙箱以可寫方式掛入 state 目錄；服務的 HTTP API 也在 127.0.0.1 上。沙箱內的命令能否經由它們在沙箱外執行，尚未實測 | 待確認 | 影響 SCN-004 與寫入角色沙箱的範圍；見 evidence/verification.md「(b) 背景服務」 |
+| TBD-1 | 使用者自己啟動 OpenCode 背景服務時，服務的 pty daemon socket 在 `~/.local/state/opencode/pty`，而寫入角色沙箱以可寫方式掛入 state 目錄；服務的 HTTP API 也在 127.0.0.1 上。沙箱內的命令能否經由它們在沙箱外執行，尚未實測 | 已解決（2026-12-03）：使用者選「本 issue 先實測沙箱內能否連上主機的 pty socket 當紅燈，2.x 寫入角色沙箱用 tmpfs 遮住 state/opencode/pty；HTTP API 屬於沙箱未隔離網路的既有問題，另開 issue 追蹤」，pty 部分列為 SCN-007；追蹤：HTTP API 於 #94 | 影響 SCN-004 與寫入角色沙箱的範圍；見 evidence/verification.md「(b) 背景服務」 |
 
 ## Timeline
 
 | 日期 | 異動 |
 |------|------|
 | 2026-12-03 | 建立；SCN-001、SCN-003、SCN-005 依 GitHub #93 的驗收核准；SCN-002、SCN-004、SCN-006 依使用者逐題回答核准 |
+| 2026-12-03 | 依 TBD-1 的回答新增並核准 SCN-007；HTTP API 另開 #94 |
 | 2026-12-03 | SCN-003 措辭修訂：issue 原文的「5 項探針」照 Codex 列入唯讀沙箱探針，OpenCode 的探針集合本來就是 4 項（`verification.Probes` 只對提供 ReadOnlySandbox 的 Codex 加入），必要檢查不變 |
 
 ---

@@ -35,7 +35,7 @@ OpenCode 取版本的路徑都要換成正規化後的值：
    - 產出：版本正規化與單元測試（`opencode v2.4.4` → `2.4.4`、1.x 純版本號不變；不合格輸出為 `version_failed`）；`evidence/verification.md`。
    - 契約探測：(a) `asura runtime verify opencode` 對 2.4.4 的探針逐項結果；(b) 背景服務對照組：服務停止時分別執行不加與加 `--standalone` 的 `opencode run`，記錄 `opencode service status` 與殘留行程；服務執行中時，不加 `--standalone` 的 `run` 是否連上它；(c) 2.x `--format json` 事件樣本與 `parser.go` 的對照；(d) 寫入角色沙箱內 2.x 實際寫入的 data／state 位置。
    - 相依：無。
-   - 完成判準：單元測試先紅後綠；evidence 有上述四項的命令原文與輸出，每個失敗項對應到步驟 3、4 或待確認事項。
+   - 完成判準：單元測試先紅後綠；evidence 有上述四項的命令原文與輸出，每個失敗項對應到後續步驟或待確認事項。
    - 完成證據：[evidence/verification.md「步驟 1」](./evidence/verification.md#步驟-1版本解析scn-001scn-002scn-006)（外迴圈與單元紅綠燈）、[「2.x 契約探測」](./evidence/verification.md#步驟-12x-契約探測)（4 項探針都因 `--dir`／`--pure` 失敗；背景服務對照組；JSON 事件；另發現 `OPENCODE_PERMISSION` 無效）。
 2. 📝 **1.18.x 參數保護網**（SCN-005）
    - 產出：以假執行檔記錄實際收到參數的測試，鎖定 1.18.23 唯讀與寫入角色目前的 `run` 參數與環境變數。
@@ -45,34 +45,39 @@ OpenCode 取版本的路徑都要換成正規化後的值：
    - 產出：依主版本選參數；2.x 以行程 cwd 指定 workspace、不傳 `--dir`／`--pure`、一律加 `--standalone`；單元測試以假執行檔驗證 2.x 參數。
    - 相依：步驟 1、2。
    - 完成判準：2.x 參數測試綠燈；步驟 2 的保護網仍綠。
-4. 📝 **依探針失敗點的其他調整**（SCN-003）
+4. 📝 **2.x 寫入角色遮住主機 pty socket**（SCN-007）
+   - 產出：先以 live 對照組取得紅燈：使用者背景服務執行中時，沙箱內的命令列得到（或連得上）主機 `~/.local/state/opencode/pty` 的 socket；再於 2.x 寫入角色的 bwrap 參數以 tmpfs 遮住該目錄，單元測試驗證 2.x 參數含遮蔽、1.x 不含。
+   - 相依：步驟 3。
+   - 完成判準：live 對照組由紅轉綠（沙箱內看不到主機 socket），同一次執行的 shell 命令照常完成；實測後恢復背景服務原狀。
+5. 📝 **依探針失敗點的其他調整**（SCN-003）
    - 已知項目（步驟 1）：2.x 不理會 `OPENCODE_PERMISSION`，shell 工具改名為 `shell`（政策鍵是 `bash`）；`OPENCODE_PURE` 疑似無效。唯讀角色的邊界要靠隔離設定檔，以 read-only 探針判定是否需要調整。
    - 產出：只處理步驟 1 與步驟 3 之後探針實際失敗的項目，例如唯讀角色權限設定、2.x JSON 事件解析（`parser.go`）、沙箱 bind 範圍（`sandbox.go`）；每項先以 2.x 事件樣本或沙箱探測寫失敗測試。無法在本 issue 修正的失敗項，記原因並以 `需決策` 交給使用者。
-   - 相依：步驟 1、3。
+   - 相依：步驟 1、3、4。
    - 完成判準：每個失敗項有測試轉綠，或記錄的處理決定；沒有失敗項時本步驟記「不適用」與步驟 1 證據連結。
-5. 📝 **2.x 端到端驗證**（SCN-003、SCN-004、SCN-006）
+6. 📝 **2.x 端到端驗證**（SCN-003、SCN-004、SCN-006）
    - 產出：evidence 記錄：未驗證的 2.4.4 在 `asura status`（或清冊探測）為 `version_unverified`；`asura runtime verify opencode` OpenCode 適用的 4 項探針全過並寫入紀錄；之後清冊為 available；`--standalone` 生效的對照（服務停止時執行任務後狀態仍為 `stopped`、取消後無殘留行程）。
-   - 相依：步驟 3、4。
-   - 完成判準：evidence 有命令原文與輸出；判準先以步驟 1 的失敗結果當對照組，證明它抓得到失敗。
-6. 📝 **1.18.23 回歸**（SCN-005）
-   - 產出：`go vet ./...`、`go test -count=1 -race -v ./...`、`go build ./cmd/asura` 全綠；把 `opencode-ai@1.18.23` 裝到 scratch 目錄並放在 PATH 最前面，以 `ASURA_VERIFY_LIVE=1` 跑 `internal/backend/opencode` 的 live 測試。
-   - 相依：步驟 3、4。
-   - 完成判準：evidence 記錄各命令結果；依 project.md gate 列出被跳過的測試名稱與原因，不計為通過。
-7. 📝 **常青文件**
-   - 產出：`docs/guides/runtimes.md` 的 OpenCode 一節補 2.x 的版本解析、參數差異與背景服務處理。內建版本不變，README「安裝」的 runtime 表不改。
    - 相依：步驟 3–5。
-   - 完成判準：文件內容與步驟 5 證據一致。
+   - 完成判準：evidence 有命令原文與輸出；判準先以步驟 1 的失敗結果當對照組，證明它抓得到失敗。
+7. 📝 **1.18.23 回歸**（SCN-005）
+   - 產出：`go vet ./...`、`go test -count=1 -race -v ./...`、`go build ./cmd/asura` 全綠；把 `opencode-ai@1.18.23` 裝到 scratch 目錄並放在 PATH 最前面，以 `ASURA_VERIFY_LIVE=1` 跑 `internal/backend/opencode` 的 live 測試。
+   - 相依：步驟 3–5。
+   - 完成判準：evidence 記錄各命令結果；依 project.md gate 列出被跳過的測試名稱與原因，不計為通過。
+8. 📝 **常青文件**
+   - 產出：`docs/guides/runtimes.md` 的 OpenCode 一節補 2.x 的版本解析、參數差異與背景服務處理。內建版本不變，README「安裝」的 runtime 表不改。
+   - 相依：步驟 3–6。
+   - 完成判準：文件內容與步驟 6 證據一致。
 
 ## 測試策略
 
 | 驗收 | 層級 | 做法 |
 |------|------|------|
-| SCN-001 | 單元 + live | 正規化單元測試；步驟 1、5 對 2.4.4 實跑 verify |
+| SCN-001 | 單元 + live | 正規化單元測試；步驟 1、6 對 2.4.4 實跑 verify |
 | SCN-002 | 單元 | 以假執行檔輸出各種版本字串，探測結果為 `version_failed` |
 | SCN-003 | live | `asura runtime verify opencode` 對 2.4.4 實跑；判準本身由 verification 套件既有的失效對照組保障 |
 | SCN-004 | 單元 + live 對照組 | 假執行檔驗證 2.x 參數含 `--standalone`；live 以服務狀態與殘留行程做有／無 `--standalone` 的對照 |
 | SCN-005 | 單元（保護網）+ 既有測試 + live | 步驟 2 保護網；全套測試；1.18.23 live 測試 |
-| SCN-006 | 單元 + live | 清冊探測以假執行檔輸出 `opencode v2.4.4` 且無紀錄，原因為 `version_unverified`；步驟 5 實查 |
+| SCN-007 | 單元 + live 對照組 | 單元測試驗證 2.x 寫入角色的 bwrap 參數遮住 state/opencode/pty、1.x 不變；live 在背景服務執行中時比對遮蔽前後沙箱內能否看到主機 socket |
+| SCN-006 | 單元 + live | 清冊探測以假執行檔輸出 `opencode v2.4.4` 且無紀錄，原因為 `version_unverified`；步驟 6 實查 |
 
 live 探針需要模型憑證與 bwrap；缺少時測試以 `t.Skip` 跳過，依 project.md gate 記錄，不計為通過。
 
