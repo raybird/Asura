@@ -4,7 +4,7 @@
 
 [![Go Version](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat&logo=go)](https://go.dev/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.3.0-success)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.4.0-success)](CHANGELOG.md)
 
 Asura 是一個以 Go 撰寫的單一執行檔，在一台 Linux 主機上統一管理 AI coding agent（OpenCode、Codex、OMP、Antigravity、Pi）的**執行**：誰可以提交、在哪個 workspace、用哪個 runtime、能力是否相符、何時取消，以及事後如何稽核。skills、MCP、workflow 與 domain logic 由各 runtime 自行處理。
 
@@ -93,7 +93,7 @@ ASURA_WEB_KEY="your-secret-key" ./bin/asura web --listen 127.0.0.1:8080 --socket
 
 ## 版本範圍
 
-2026-10-06：`v1.0.0` 將 main（Issue #1～#41）定為第一版基準。2026-10-10：`v1.1.0` 新增安裝與初始設定（Issue #45）。2026-10-16：`v1.2.0` 新增 installer 發布者驗證（Issue #47），並修正取消競態（Issue #48）。2026-12-03：`v1.3.0` 新增 runtime 版本驗證（Issue #73）、Pi 後端與 OpenCode 寫入沙箱（Issue #75），並恢復 Antigravity。
+2026-10-06：`v1.0.0` 將 main（Issue #1～#41）定為第一版基準。2026-10-10：`v1.1.0` 新增安裝與初始設定（Issue #45）。2026-10-16：`v1.2.0` 新增 installer 發布者驗證（Issue #47），並修正取消競態（Issue #48）。2026-12-03：`v1.3.0` 新增 runtime 版本驗證（Issue #73）、Pi 後端與 OpenCode 寫入沙箱（Issue #75），並恢復 Antigravity。2026-12-04：`v1.4.0` 新增 OpenCode 2.x 支援（Issue #93），CI 固定 runner 版本（Issue #92）。
 
 | 範圍 | 內容 |
 |---|---|
@@ -118,4 +118,4 @@ ASURA_WEB_KEY="your-secret-key" ./bin/asura web --listen 127.0.0.1:8080 --socket
 
 [MIT](LICENSE)
 
-*最新更新日期：2026-12-03（v1.3.0 發佈）*
+*最新更新日期：2026-12-04（v1.4.0 發佈）*
