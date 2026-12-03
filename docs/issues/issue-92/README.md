@@ -10,6 +10,10 @@
 
 不在範圍：bwrap 步驟以外的 CI 步驟調整、Node 20 action 棄用警告。
 
+## 現況
+
+**現行 review**: [review-84d2eef.md](review-84d2eef.md)
+
 ## 涉及檔案
 
 - `.github/workflows/ci.yml` - runner、bwrap 安裝與驗證步驟、瀏覽器探測的 Playwright 版本
@@ -88,4 +92,4 @@
 **建立日期**: 2026-12-03  
 **分級**: Small — 只改 workflow 與兩處文件敘述  
 **風險**: Medium\
-**狀態**: 待審查
+**狀態**: 審查通過（review-84d2eef）
