@@ -149,6 +149,7 @@ Feature: OpenCode 2.x 經探針驗證後可使用
 | 2026-12-03 | SCN-003 措辭修訂：issue 原文的「5 項探針」照 Codex 列入唯讀沙箱探針，OpenCode 的探針集合本來就是 4 項（`verification.Probes` 只對提供 ReadOnlySandbox 的 Codex 加入），必要檢查不變 |
 | 2026-12-03 | review-5029613 RETURN TO execute-task。使用者決定 SHOULD FIX 1 拒絕執行（workspace 涵蓋 pty 目錄時 unsupported），S2、S3、S4、N1、N2 修正，N3、N4 不修；MUST FIX 1 補唯讀角色取消的 live 證據 |
 | 2026-12-03 | review-0851c7d PASS，附 SHOULD FIX 1（XDG_STATE_HOME 是 symlink 時 pty 重疊檢查被繞過）與兩項 NICE；使用者決定三項都修，修正後重新覆審 |
+| 2026-12-03 | review-c00ec10 PASS，附一項 NICE（symlink 測試未涵蓋 pty 目錄尚不存在的情境；reviewer 已實測函式正確）；使用者決定不補，記在 PR 限制 |
 
 ---
 **建立日期**: 2026-12-03  
