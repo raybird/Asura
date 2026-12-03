@@ -29,6 +29,11 @@ func (w *probeOutput) Write(p []byte) (int, error) {
 
 // 2026-10-04：版本探測只保留有界 stdout，stderr 不進 audit；整個進程組可取消。
 func ProbeVersionCommand(ctx context.Context, path string) (string, error) {
+	return ProbeVersionCommandNormalized(ctx, path, strings.TrimSpace)
+}
+
+// ProbeVersionCommandNormalized 2026-12-03：issue-93，由 adapter 把 --version 輸出轉成版本 token，再以共用規則檢查。
+func ProbeVersionCommandNormalized(ctx context.Context, path string, normalize func(string) string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -58,7 +63,7 @@ func ProbeVersionCommand(ctx context.Context, path string) (string, error) {
 	if err != nil || out.overflow {
 		return "", &ProbeError{Reason: VersionFailed}
 	}
-	version := strings.TrimSpace(out.String())
+	version := normalize(out.String())
 	if !validVersion(version) {
 		return "", &ProbeError{Reason: VersionFailed}
 	}

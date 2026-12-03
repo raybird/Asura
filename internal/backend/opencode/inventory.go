@@ -36,7 +36,7 @@ func (a *Adapter) Probe(ctx context.Context) (string, error) {
 	if path == "" {
 		if home, err := os.UserHomeDir(); err == nil {
 			candidate := filepath.Join(home, ".cache/asura-probe-issue-2/install/node_modules/.bin/opencode")
-			if version, err := backend.ProbeVersionCommand(ctx, candidate); err == nil && admitOpenCode(version, candidate, a.cfg.ExpectedVersion, a.cfg.VerificationPath) == nil {
+			if version, err := backend.ProbeVersionCommandNormalized(ctx, candidate, NormalizeOpenCodeVersion); err == nil && admitOpenCode(version, candidate, a.cfg.ExpectedVersion, a.cfg.VerificationPath) == nil {
 				a.probedExecutable.Store(&candidate)
 				return version, nil
 			}
@@ -49,7 +49,7 @@ func (a *Adapter) Probe(ctx context.Context) (string, error) {
 		}
 	}
 	a.probedExecutable.Store(&path)
-	version, err := backend.ProbeVersionCommand(ctx, path)
+	version, err := backend.ProbeVersionCommandNormalized(ctx, path, NormalizeOpenCodeVersion)
 	if err != nil {
 		return "", err
 	}

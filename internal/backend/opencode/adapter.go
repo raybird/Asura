@@ -197,21 +197,23 @@ type Adapter struct {
 
 // ValidateOpenCodeVersion 檢查二進位檔版本是否符合預期
 func ValidateOpenCodeVersion(binPath string, expectedVersion string) error {
-	return validateOpenCodeVersion(context.Background(), binPath, expectedVersion, "")
+	_, err := validateOpenCodeVersion(context.Background(), binPath, expectedVersion, "")
+	return err
 }
 
 // 2026-10-03：接受前版本預檢沿用 caller deadline，保留既有公開 helper 契約。
 // 2026-10-21：issue-73，expectedVersion 為內建版本（精確比對），其他版本需 recordsPath 內的驗證紀錄。
-func validateOpenCodeVersion(ctx context.Context, binPath string, expectedVersion string, recordsPath string) error {
+// 2026-12-03：issue-93，回傳正規化後的版本，Run 依它選擇 CLI 參數。
+func validateOpenCodeVersion(ctx context.Context, binPath string, expectedVersion string, recordsPath string) (string, error) {
 	out, err := exec.CommandContext(ctx, binPath, "--version").Output()
 	if err != nil {
-		return fmt.Errorf("execute opencode --version: %w", err)
+		return "", fmt.Errorf("execute opencode --version: %w", err)
 	}
-	ver := strings.TrimSpace(string(out))
+	ver := NormalizeOpenCodeVersion(string(out))
 	if err := admitOpenCode(ver, binPath, expectedVersion, recordsPath); err != nil {
-		return fmt.Errorf("unsupported opencode version %s: %w", ver, err)
+		return "", fmt.Errorf("unsupported opencode version %s: %w", ver, err)
 	}
-	return nil
+	return ver, nil
 }
 
 // HasLiveCredentials 檢查當前執行環境是否已配置真實模型連線憑證（環境變數或 auth.json）
@@ -236,15 +238,18 @@ func HasLiveCredentials() bool {
 
 // ResolveOpenCodeBinary 解析並驗證 OpenCode 二進位檔路徑與版本
 func ResolveOpenCodeBinary(preferredPath string, expectedVersion string) (string, error) {
-	return resolveOpenCodeBinary(context.Background(), preferredPath, expectedVersion, "")
+	path, _, err := resolveOpenCodeBinary(context.Background(), preferredPath, expectedVersion, "")
+	return path, err
 }
 
-func resolveOpenCodeBinary(ctx context.Context, preferredPath string, expectedVersion string, recordsPath string) (string, error) {
+// resolveOpenCodeBinary 回傳執行檔路徑與正規化後的版本。
+func resolveOpenCodeBinary(ctx context.Context, preferredPath string, expectedVersion string, recordsPath string) (string, string, error) {
 	if preferredPath != "" {
-		if err := validateOpenCodeVersion(ctx, preferredPath, expectedVersion, recordsPath); err != nil {
-			return "", err
+		ver, err := validateOpenCodeVersion(ctx, preferredPath, expectedVersion, recordsPath)
+		if err != nil {
+			return "", "", err
 		}
-		return preferredPath, nil
+		return preferredPath, ver, nil
 	}
 
 	// 1. 優先檢查隔離安裝目錄
@@ -252,8 +257,8 @@ func resolveOpenCodeBinary(ctx context.Context, preferredPath string, expectedVe
 	if err == nil {
 		isolatedBin := filepath.Join(home, ".cache/asura-probe-issue-2/install/node_modules/.bin/opencode")
 		if _, err := os.Stat(isolatedBin); err == nil {
-			if vErr := validateOpenCodeVersion(ctx, isolatedBin, expectedVersion, recordsPath); vErr == nil {
-				return isolatedBin, nil
+			if ver, vErr := validateOpenCodeVersion(ctx, isolatedBin, expectedVersion, recordsPath); vErr == nil {
+				return isolatedBin, ver, nil
 			}
 		}
 	}
@@ -261,14 +266,14 @@ func resolveOpenCodeBinary(ctx context.Context, preferredPath string, expectedVe
 	// 2. 檢查 PATH
 	pathBin, err := exec.LookPath("opencode")
 	if err == nil {
-		vErr := validateOpenCodeVersion(ctx, pathBin, expectedVersion, recordsPath)
+		ver, vErr := validateOpenCodeVersion(ctx, pathBin, expectedVersion, recordsPath)
 		if vErr == nil {
-			return pathBin, nil
+			return pathBin, ver, nil
 		}
-		return "", fmt.Errorf("opencode found in PATH but version invalid: %w", vErr)
+		return "", "", fmt.Errorf("opencode found in PATH but version invalid: %w", vErr)
 	}
 
-	return "", fmt.Errorf("%w: valid opencode %s not found in probe path or PATH", ErrNoBinary, expectedVersion)
+	return "", "", fmt.Errorf("%w: valid opencode %s not found in probe path or PATH", ErrNoBinary, expectedVersion)
 }
 
 // NewAdapter 建立新的 OpenCode Adapter 實例
@@ -344,6 +349,12 @@ func (a *Adapter) ExtractResultFromEvents(output string) (string, error) {
 	return "", ErrEmptyResult
 }
 
+// usesLegacyRunFlags 2026-12-03：issue-93，0.x、1.x 的 run 用 --dir、--pure；2.x 起沒有這兩個參數。
+func usesLegacyRunFlags(version string) bool {
+	major, _, _ := strings.Cut(version, ".")
+	return major == "0" || major == "1"
+}
+
 // ID 回傳後端唯一標識
 func (a *Adapter) ID() string {
 	return "opencode"
@@ -355,7 +366,7 @@ func (a *Adapter) Version(ctx context.Context) (string, error) {
 	if expectedVer == "" {
 		expectedVer = BuiltinVersion
 	}
-	binPath, err := resolveOpenCodeBinary(ctx, a.cfg.BinaryPath, expectedVer, a.cfg.VerificationPath)
+	binPath, _, err := resolveOpenCodeBinary(ctx, a.cfg.BinaryPath, expectedVer, a.cfg.VerificationPath)
 	if err != nil {
 		return "", err
 	}
@@ -363,7 +374,7 @@ func (a *Adapter) Version(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("execute opencode --version: %w", err)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return NormalizeOpenCodeVersion(string(out)), nil
 }
 
 // Capabilities 回傳 OpenCode 支援的能力清單
@@ -421,7 +432,7 @@ func (a *Adapter) Run(ctx context.Context, req *backend.ExecutionRequest) (*back
 		defer cleanupReadOnly()
 	}
 
-	binPath, err := resolveOpenCodeBinary(ctx, cfg.BinaryPath, cfg.ExpectedVersion, cfg.VerificationPath)
+	binPath, version, err := resolveOpenCodeBinary(ctx, cfg.BinaryPath, cfg.ExpectedVersion, cfg.VerificationPath)
 	if err != nil {
 		return &backend.ExecutionResult{
 			BackendID:    "opencode",
@@ -431,9 +442,17 @@ func (a *Adapter) Run(ctx context.Context, req *backend.ExecutionRequest) (*back
 		}, backend.NewExecutionError("opencode", backend.FailureUnavailable, err, "")
 	}
 
-	args := []string{"run", "--format", "json", "--dir", req.Workspace}
-	if cfg.Pure {
-		args = append(args, "--pure")
+	// 2026-12-03：issue-93，2.x 移除了 --dir、--pure，改以行程 cwd 指定 workspace；
+	// 一律 --standalone，避免連到沙箱與行程樹之外的背景服務（SCN-004）。
+	legacyCLI := usesLegacyRunFlags(version)
+	args := []string{"run", "--format", "json"}
+	if legacyCLI {
+		args = append(args, "--dir", req.Workspace)
+		if cfg.Pure {
+			args = append(args, "--pure")
+		}
+	} else {
+		args = append(args, "--standalone")
 	}
 	if cfg.Agent != "" {
 		args = append(args, "--agent", cfg.Agent)
@@ -462,7 +481,7 @@ func (a *Adapter) Run(ctx context.Context, req *backend.ExecutionRequest) (*back
 		if err != nil {
 			return fail(backend.FailureUnavailable, err)
 		}
-		sandbox, err := sandboxArgs(env, req.Workspace, binPath)
+		sandbox, err := sandboxArgs(env, req.Workspace, binPath, !legacyCLI)
 		if errors.Is(err, errWorkspaceCoversMask) {
 			return fail(backend.FailureUnsupported, err)
 		}
@@ -479,6 +498,9 @@ func (a *Adapter) Run(ctx context.Context, req *backend.ExecutionRequest) (*back
 	cmd := exec.CommandContext(ctx, name, args...)
 	ConfigureProcessGroup(cmd)
 	cmd.Env = env
+	if !legacyCLI {
+		cmd.Dir = req.Workspace
+	}
 
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf

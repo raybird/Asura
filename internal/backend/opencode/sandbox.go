@@ -18,9 +18,11 @@ import (
 // --new-session 讓沙箱內的命令沒有控制終端，無法以 TIOCSTI 注入按鍵（審查 S4）。
 // --die-with-parent 放在掛載參數之後，與 clisandbox 相同；失效對照組（verification.BwrapControl）在它前面插入可寫的 bind。
 // errWorkspaceCoversMask：workspace 等於或包含 HOME 與遮蔽目錄時，workspace 的可寫掛載會蓋掉它們（Q8）。
+// hidePty 2026-12-03：issue-93 SCN-007，2.x 的 pty daemon 把 service.json（socket 路徑與 token）放在 state 目錄的 pty 底下；
+// 以 tmpfs 遮住，沙箱內看不到主機背景服務的紀錄，沙箱內 daemon 的紀錄也不會寫回主機。
 var errWorkspaceCoversMask = errors.New("workspace overlaps HOME or a masked directory")
 
-func sandboxArgs(env []string, workspace, bin string) ([]string, error) {
+func sandboxArgs(env []string, workspace, bin string, hidePty bool) ([]string, error) {
 	home := envValue(env, "HOME")
 	if home == "" {
 		return nil, errors.New("HOME is not set")
@@ -35,13 +37,19 @@ func sandboxArgs(env []string, workspace, bin string) ([]string, error) {
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
-	for _, masked := range []string{home, "/tmp", "/var/tmp", "/run"} {
+	data := xdgDir(env, "XDG_DATA_HOME", home, ".local/share")
+	state := xdgDir(env, "XDG_STATE_HOME", home, ".local/state")
+	masks := []string{home, "/tmp", "/var/tmp", "/run"}
+	if hidePty {
+		// 2026-12-03：issue-93 review-5029613，workspace 涵蓋 pty 目錄時，它的可寫掛載會蓋掉 pty 遮蔽；
+		// workspace 已解析 symlink，pty 路徑也要解析才比對得到（review-0851c7d）。
+		masks = append(masks, resolveExistingPrefix(filepath.Join(state, "pty")))
+	}
+	for _, masked := range masks {
 		if rel, err := filepath.Rel(workspace, masked); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return nil, errWorkspaceCoversMask
 		}
 	}
-	data := xdgDir(env, "XDG_DATA_HOME", home, ".local/share")
-	state := xdgDir(env, "XDG_STATE_HOME", home, ".local/state")
 	for _, dir := range []string{data, state} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
@@ -56,8 +64,26 @@ func sandboxArgs(env []string, workspace, bin string) ([]string, error) {
 	if resolv, err := filepath.EvalSymlinks("/etc/resolv.conf"); err == nil && strings.HasPrefix(resolv, "/run/") {
 		args = append(args, "--ro-bind", resolv, resolv)
 	}
-	args = append(args, "--overlay-src", home, "--tmp-overlay", home, "--bind", data, data, "--bind", state, state, "--ro-bind", bin, bin, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--")
+	args = append(args, "--overlay-src", home, "--tmp-overlay", home, "--bind", data, data, "--bind", state, state)
+	if hidePty {
+		args = append(args, "--tmpfs", filepath.Join(state, "pty"))
+	}
+	args = append(args, "--ro-bind", bin, bin, "--bind", workspace, workspace, "--die-with-parent", "--chdir", workspace, "--")
 	return args, nil
+}
+
+// resolveExistingPrefix 解析 path 已存在的最長前綴的 symlink，再接回尚未存在的部分。
+func resolveExistingPrefix(path string) string {
+	rest := ""
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+	}
 }
 
 // xdgDir 依 OpenCode 的 XDG 規則回傳它的目錄：key 有值時用 <key>/opencode，否則用 <home>/<fallback>/opencode。
